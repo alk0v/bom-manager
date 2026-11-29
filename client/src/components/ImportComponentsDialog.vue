@@ -887,11 +887,22 @@ function parseCsvContent(content) {
   // First row is headers
   const headers = rawRows[0].map(h => h.trim().toLowerCase().replace(/[\s_-]+/g, ''));
 
-  // Header column index finder
+  // Header column index finder (exact match across all aliases first, then substring, without reusing columns)
+  const usedIndices = new Set();
   const findCol = (aliases) => {
     for (const alias of aliases) {
-      const idx = headers.findIndex(h => h === alias || h.includes(alias));
-      if (idx !== -1) return idx;
+      const idx = headers.findIndex((h, i) => !usedIndices.has(i) && h === alias);
+      if (idx !== -1) {
+        usedIndices.add(idx);
+        return idx;
+      }
+    }
+    for (const alias of aliases) {
+      const idx = headers.findIndex((h, i) => !usedIndices.has(i) && h.includes(alias));
+      if (idx !== -1) {
+        usedIndices.add(idx);
+        return idx;
+      }
     }
     return -1;
   };
@@ -902,11 +913,11 @@ function parseCsvContent(content) {
   const markIdx = findCol(['marking', 'code', 'mark']);
   const shortDescIdx = findCol(['shortdescription', 'summary']);
   const descIdx = findCol(['description', 'desc', 'details', 'comment']);
-  const qtyIdx = findCol(['qty', 'quantity', 'stock', 'count']);
   const minQtyIdx = findCol(['minqty', 'minimumqty', 'minstock', 'min']);
+  const pinsIdx = findCol(['pins', 'pinquantity', 'pincount']);
+  const qtyIdx = findCol(['qty', 'quantity', 'stock', 'count']);
   const storeIdx = findCol(['storage', 'bin', 'location', 'drawer', 'box']);
   const smdIdx = findCol(['issmd', 'smd', 'mount']);
-  const pinsIdx = findCol(['pins', 'pinquantity', 'pincount']);
 
   const items = [];
   for (let i = 1; i < rawRows.length; i++) {
