@@ -248,6 +248,18 @@ function initSchema() {
       FOREIGN KEY (componentId) REFERENCES i_components(ID) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS t_component_table_templates (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE,
+      description TEXT DEFAULT NULL,
+      categoryId INTEGER DEFAULT NULL,
+      isDefault INTEGER NOT NULL DEFAULT 0,
+      actionsMode TEXT NOT NULL DEFAULT 'inline',
+      columnsJson TEXT NOT NULL,
+      createdAt TEXT DEFAULT (datetime('now', 'localtime')),
+      updatedAt TEXT DEFAULT (datetime('now', 'localtime'))
+    );
+
     -- Create indexes
     CREATE INDEX IF NOT EXISTS idx_pf_project ON t_project_files (projectId);
     CREATE INDEX IF NOT EXISTS idx_pr_project ON t_production_runs (projectId);
@@ -274,6 +286,8 @@ function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_comp_grp_name ON i_component_groups (name);
     CREATE INDEX IF NOT EXISTS idx_comp_vendor ON i_components (vendor_id);
     CREATE INDEX IF NOT EXISTS idx_comp_group ON i_components (group_id);
+    CREATE INDEX IF NOT EXISTS idx_ctt_cat ON t_component_table_templates (categoryId);
+    CREATE INDEX IF NOT EXISTS idx_ctt_default ON t_component_table_templates (isDefault);
   `);
 
   // Ensure migration columns for i_components (vendor_id, group_id)

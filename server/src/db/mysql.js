@@ -322,6 +322,24 @@ async function ensureTables() {
       await pool.query('ALTER TABLE i_components ADD COLUMN group_id INT NULL, ADD INDEX idx_comp_group (group_id)');
       console.log('[Database:MySQL] Added "group_id" column to i_components.');
     }
+
+    // Ensure t_component_table_templates table exists
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS t_component_table_templates (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(120) NOT NULL UNIQUE,
+        description VARCHAR(300) DEFAULT NULL,
+        categoryId INT DEFAULT NULL,
+        isDefault TINYINT(1) NOT NULL DEFAULT 0,
+        actionsMode VARCHAR(20) NOT NULL DEFAULT 'inline',
+        columnsJson LONGTEXT NOT NULL,
+        createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_ctt_cat (categoryId),
+        INDEX idx_ctt_default (isDefault)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `);
+    console.log('[Database:MySQL] Verified table "t_component_table_templates" exists.');
   } catch (err) {
     console.warn('[Database:MySQL] Table verification note:', err.message);
   }

@@ -193,6 +193,51 @@
               {{ t('common.reset') }}
             </v-btn>
 
+            <!-- Template Switcher & Actions Mode Toggle (Table mode) -->
+            <template v-if="viewMode === 'table'">
+              <div class="d-flex align-center gap-1">
+                <v-select
+                  v-model="selectedTemplateId"
+                  :items="templateSelectItems"
+                  item-title="title"
+                  item-value="value"
+                  :label="t('componentsTable.templateLabel')"
+                  density="compact"
+                  variant="outlined"
+                  bg-color="white"
+                  hide-details
+                  rounded="lg"
+                  style="min-width: 170px; max-width: 220px;"
+                  @update:model-value="onManualTemplateChange"
+                />
+                <v-btn
+                  icon="mdi-table-cog"
+                  size="small"
+                  variant="outlined"
+                  color="slate-700"
+                  :title="t('componentsTable.manageTemplates')"
+                  @click="goToTableTemplatesSettings"
+                />
+              </div>
+
+              <v-btn-toggle
+                v-model="actionsMode"
+                mandatory
+                density="compact"
+                variant="outlined"
+                color="primary"
+                rounded="lg"
+                class="bg-white"
+              >
+                <v-btn value="inline" size="small" :title="t('componentsTable.actionsInlineTooltip')">
+                  <v-icon size="16">mdi-view-sequential-outline</v-icon>
+                </v-btn>
+                <v-btn value="compact" size="small" :title="t('componentsTable.actionsCompactTooltip')">
+                  <v-icon size="16">mdi-dots-vertical-circle-outline</v-icon>
+                </v-btn>
+              </v-btn-toggle>
+            </template>
+
             <!-- View Mode Toggle: Table or Gallery -->
             <v-btn-toggle
               v-model="viewMode"
@@ -459,7 +504,8 @@
       </v-slide-y-transition>
 
       <!-- Components Table -->
-      <v-table v-if="viewMode === 'table'" density="comfortable" hover class="components-table">
+      <div v-if="viewMode === 'table'" ref="componentsTableWrapperRef">
+        <v-table density="comfortable" hover class="components-table">
         <thead>
           <tr>
             <th class="text-center font-weight-bold" style="width: 44px;">
@@ -472,20 +518,43 @@
                 :title="isAllSelected ? t('components.deselectAll') : t('components.selectAll')"
               />
             </th>
-            <th class="text-left font-weight-bold" style="width: 50px;">{{ t('components.colPhoto') }}</th>
-            <th class="text-left font-weight-bold">{{ t('components.colPart') }}</th>
-            <th class="text-left font-weight-bold">{{ t('components.colCategory') }}</th>
-            <th class="text-left font-weight-bold">{{ t('components.colPackage') }}</th>
-            <th class="text-left font-weight-bold">{{ t('common.description') }}</th>
-            <th class="text-center font-weight-bold" style="width: 100px;">{{ t('components.colStock') }}</th>
-            <th class="text-center font-weight-bold" style="width: 100px;">{{ t('components.colMin') }}</th>
-            <th class="text-left font-weight-bold" style="width: 215px;">{{ t('common.actions') }}</th>
+            <th
+              v-for="col in visibleColumns"
+              :key="col.key"
+              :class="[
+                'font-weight-bold',
+                col.align === 'center' ? 'text-center' : 'text-left'
+              ]"
+              :style="col.width ? { width: `${col.width}px`, minWidth: `${col.width}px` } : {}"
+            >
+              <div
+                class="d-inline-flex align-center gap-1"
+                :class="{ 'justify-center w-100': col.align === 'center' }"
+              >
+                <span>{{ getColumnHeaderLabel(col) }}</span>
+                <v-icon
+                  v-if="col.editable"
+                  size="12"
+                  color="teal-darken-1"
+                  :title="t('componentsTable.inlineEditableColumn')"
+                >
+                  mdi-pencil-outline
+                </v-icon>
+              </div>
+            </th>
+            <th
+              class="font-weight-bold"
+              :class="actionsMode === 'compact' ? 'text-center' : 'text-left'"
+              :style="{ width: actionsMode === 'compact' ? '56px' : '215px' }"
+            >
+              {{ actionsMode === 'compact' ? '' : t('common.actions') }}
+            </th>
           </tr>
         </thead>
 
         <tbody>
           <tr
-            v-for="c in components"
+            v-for="(c, rowIdx) in components"
             :key="c.ID"
             :class="{
               'row-shortage': !c.qty || c.qty <= 0,
@@ -503,263 +572,185 @@
               />
             </td>
 
-            <!-- Photo Thumbnail (clickable preview) -->
-            <td>
-              <v-avatar
-                rounded="lg"
-                size="38"
-                class="border bg-slate-50"
-                :class="{ 'cursor-pointer hover-zoom': !!c.photoURL }"
-                :title="c.photoURL ? t('dialogs.viewFullSize') : ''"
-                @click.stop="c.photoURL ? openPhotoPreview(c) : viewDetails(c)"
-              >
-                <MediaImage
-                  type="component"
-                  :src="c.photoURL"
-                  height="38px"
-                  width="38px"
-                />
-              </v-avatar>
+            <!-- Dynamic Columns -->
+            <td
+              v-for="(col, colIdx) in visibleColumns"
+              :key="`${c.ID}-${col.key}`"
+              :data-row-idx="rowIdx"
+              :data-col-idx="colIdx"
+              :class="col.align === 'center' ? 'text-center' : 'text-left'"
+              @keydown="onTableCellKeydown($event, rowIdx, colIdx)"
+            >
+              <ComponentTableCell
+                :component="c"
+                :column="col"
+                :custom-field-def="col.type === 'custom' ? allCustomFieldsMap.get(Number(col.fieldId)) || null : null"
+                :visible-keys="visibleColumnKeysSet"
+                :categories="categories"
+                :packages="packages"
+                :vendors="vendors"
+                :component-groups="componentGroups"
+                :saving="isCellSaving(c.ID, col.key)"
+                @save-standard="handleInlineStandardSave"
+                @save-custom="handleInlineCustomSave"
+                @view-details="viewDetails"
+                @open-photo="openPhotoPreview"
+                @filter-category="filterByCategory"
+                @filter-package="filterByPackage"
+                @preview-package="openPackagePreview"
+              />
             </td>
 
-            <!-- Name & Marking -->
-            <td>
-              <div class="d-flex align-center gap-1 flex-wrap">
-                <span class="font-mono font-weight-bold text-body-2 text-primary cursor-pointer hover-underline" @click="viewDetails(c)">
-                  {{ c.component }}
-                </span>
-                <v-chip
-                  v-if="c.vendorName"
-                  size="x-small"
-                  variant="outlined"
+            <!-- Actions (Inline or Compact Context Menu) -->
+            <td :class="actionsMode === 'compact' ? 'text-center' : 'text-left text-no-wrap'">
+              <template v-if="actionsMode === 'inline'">
+                <!-- Add to Shopping List -->
+                <v-btn
+                  icon="mdi-cart-plus"
+                  size="small"
                   color="amber-darken-3"
-                  class="font-weight-medium"
-                >
-                  {{ c.vendorName }}
-                </v-chip>
-                <v-chip
-                  v-if="c.compatibleCount > 0"
-                  size="x-small"
-                  variant="tonal"
-                  color="teal-darken-2"
-                  class="font-mono font-weight-medium cursor-pointer"
-                  :title="t('componentDetailsModal.compatibleVariants')"
-                  @click="viewDetails(c)"
-                >
-                  +{{ c.compatibleCount }}
-                </v-chip>
-              </div>
-              <div class="d-flex align-center gap-1 text-caption font-mono" v-if="c.marking || c.datasheetURL">
-                <span v-if="c.marking" class="text-disabled">
-                  Marking: {{ c.marking }}
-                </span>
-                <!-- PDF Datasheet Icon after marking -->
-                <v-btn
-                  v-if="c.datasheetURL"
-                  icon="mdi-file-pdf-box"
-                  size="x-small"
-                  density="compact"
-                  color="red-darken-1"
                   variant="text"
-                  title="View Datasheet"
-                  :href="getDatasheetUrl(c.datasheetURL)"
-                  target="_blank"
-                  class="ms-0"
-                  style="width: 22px; height: 22px;"
-                  @click.stop
+                  :title="t('components.quickAddToBasket')"
+                  @click="addToShoppingList(c)"
                 />
-              </div>
-            </td>
 
-            <!-- Category (Clickable Quick Filter) -->
-            <td>
-              <v-chip
-                v-if="c.category"
-                size="x-small"
-                variant="tonal"
-                color="info"
-                class="cursor-pointer font-weight-medium"
-                :title="t('components.filterByCategory', { category: c.category })"
-                @click.stop="filterByCategory(c.category_id)"
-              >
-                {{ c.category }}
-              </v-chip>
-              <span v-else class="text-disabled text-caption">—</span>
-            </td>
-
-            <!-- Package (Clickable Quick Filter + Preview Icon) -->
-            <td>
-              <div class="d-inline-flex align-center gap-1" v-if="c.package">
+                <!-- Buy Component -->
                 <v-btn
-                  icon
-                  size="x-small"
+                  icon="mdi-cash-check"
+                  size="small"
+                  color="primary"
                   variant="text"
-                  color="primary"
-                  class="package-preview-btn me-1"
-                  style="width: 22px; height: 22px;"
-                  :title="t('components.previewPackage', { package: c.package })"
-                  @click.stop="openPackagePreview(c)"
-                >
-                  <v-icon size="15">mdi-eye-outline</v-icon>
-                </v-btn>
-                <v-chip
-                  size="x-small"
-                  variant="tonal"
-                  color="secondary"
-                  class="font-mono cursor-pointer font-weight-medium"
-                  :title="t('components.filterByPackage', { package: c.package })"
-                  @click.stop="filterByPackage(c.package_id)"
-                >
-                  {{ c.package }}
-                </v-chip>
-              </div>
-              <span v-else class="text-disabled text-caption">—</span>
-            </td>
-
-            <!-- Description -->
-            <td>
-              <div class="text-body-2 text-truncate text-slate-700" style="max-width: 320px;" :title="c.description || c.shortDescription">
-                {{ c.shortDescription?.trim() || '—' }}
-              </div>
-              <div v-if="c.customFields && c.customFields.length > 0" class="d-flex align-center gap-1 flex-wrap mt-1">
-                <v-chip
-                  v-for="spec in c.customFields.slice(0, 3)"
-                  :key="spec.fieldId"
-                  size="x-small"
-                  variant="tonal"
-                  color="primary"
-                  class="font-mono text-caption font-weight-bold px-1-5"
-                  style="height: 20px; font-size: 11px;"
-                  :title="`${spec.fieldLabel}: ${spec.fieldValue}${spec.unit ? ' ' + spec.unit : ''}`"
-                >
-                  <span class="text-slate-600 me-0-5">{{ spec.fieldLabel }}:</span>
-                  {{ spec.fieldValue }}<span v-if="spec.unit" class="text-slate-500 ms-0-5">{{ spec.unit }}</span>
-                </v-chip>
-                <span v-if="c.customFields.length > 3" class="text-caption text-disabled font-mono" style="font-size: 10px;">
-                  +{{ c.customFields.length - 3 }}
-                </span>
-              </div>
-            </td>
-
-            <!-- Stock Quantity (Editable) -->
-            <td class="text-center">
-              <div class="d-inline-flex align-center justify-center">
-                <v-text-field
-                  :model-value="c.qty ?? 0"
-                  type="number"
-                  min="0"
-                  density="compact"
-                  variant="outlined"
-                  hide-details
-                  :class="[
-                    'stock-qty-input font-mono font-weight-bold',
-                    (!c.qty || c.qty <= 0) ? 'stock-absent' : (c.minQty > 0 && c.qty <= c.minQty ? 'stock-low' : 'stock-ok')
-                  ]"
-                  style="width: 72px;"
-                  title="Current on-hand stock (click to edit)"
-                  @change="onStockQtyChange(c, $event.target.value)"
-                  @keydown.enter="$event.target.blur()"
+                  :title="t('components.buyComponent')"
+                  @click="openDirectPurchase(c)"
                 />
-              </div>
-            </td>
 
-            <!-- Min Acceptable Quantity (Editable) -->
-            <td class="text-center">
-              <div class="d-inline-flex align-center justify-center">
-                <v-text-field
-                  :model-value="c.minQty ?? 0"
-                  type="number"
-                  min="0"
-                  density="compact"
-                  variant="outlined"
-                  hide-details
-                  class="min-qty-input font-mono"
-                  style="width: 72px;"
-                  title="Minimal acceptable quantity (0 = unconstrained)"
-                  @change="onMinQtyChange(c, $event.target.value)"
-                  @keydown.enter="$event.target.blur()"
+                <!-- Edit Component -->
+                <v-btn
+                  icon="mdi-pencil-outline"
+                  size="small"
+                  color="slate-700"
+                  variant="text"
+                  :title="t('components.editComponent')"
+                  @click="openEditComponent(c)"
                 />
-              </div>
-            </td>
 
-            <!-- Actions -->
-            <td class="text-left text-no-wrap">
-              <!-- Add to Shopping List -->
-              <v-btn
-                icon="mdi-cart-plus"
-                size="small"
-                color="amber-darken-3"
-                variant="text"
-                :title="t('components.quickAddToBasket')"
-                @click="addToShoppingList(c)"
-              />
+                <!-- Clone Component -->
+                <v-btn
+                  icon="mdi-content-copy"
+                  size="small"
+                  color="slate-700"
+                  variant="text"
+                  :title="t('components.cloneComponent')"
+                  @click="openCloneComponent(c)"
+                />
 
-              <!-- Buy Component -->
-              <v-btn
-                icon="mdi-cash-check"
-                size="small"
-                color="primary"
-                variant="text"
-                :title="t('components.buyComponent')"
-                @click="openDirectPurchase(c)"
-              />
+                <!-- Print Label -->
+                <v-btn
+                  icon="mdi-printer-outline"
+                  size="small"
+                  color="slate-700"
+                  variant="text"
+                  :title="t('components.printLabel')"
+                  @click="openPrintSingleLabel(c)"
+                />
 
-              <!-- Edit Component -->
-              <v-btn
-                icon="mdi-pencil-outline"
-                size="small"
-                color="slate-700"
-                variant="text"
-                :title="t('components.editComponent')"
-                @click="openEditComponent(c)"
-              />
+                <!-- Delete Component -->
+                <v-btn
+                  icon="mdi-delete-outline"
+                  size="small"
+                  color="error"
+                  variant="text"
+                  :title="t('components.deleteComponent')"
+                  @click="openDeleteDialog(c)"
+                />
+              </template>
 
-              <!-- Clone Component -->
-              <v-btn
-                icon="mdi-content-copy"
-                size="small"
-                color="slate-700"
-                variant="text"
-                :title="t('components.cloneComponent')"
-                @click="openCloneComponent(c)"
-              />
-
-              <!-- Print Label -->
-              <v-btn
-                icon="mdi-printer-outline"
-                size="small"
-                color="slate-700"
-                variant="text"
-                :title="t('components.printLabel')"
-                @click="openPrintSingleLabel(c)"
-              />
-
-              <!-- Delete Component -->
-              <v-btn
-                icon="mdi-delete-outline"
-                size="small"
-                color="error"
-                variant="text"
-                :title="t('components.deleteComponent')"
-                @click="openDeleteDialog(c)"
-              />
+              <template v-else>
+                <v-menu location="bottom end">
+                  <template #activator="{ props: menuProps }">
+                    <v-btn
+                      v-bind="menuProps"
+                      icon="mdi-dots-vertical"
+                      size="small"
+                      variant="text"
+                      color="slate-700"
+                      :title="t('common.actions')"
+                      @click.stop
+                    />
+                  </template>
+                  <v-list density="compact" class="bg-white border rounded-lg py-1" min-width="210">
+                    <v-list-item
+                      prepend-icon="mdi-cart-plus"
+                      :title="t('components.quickAddToBasket')"
+                      @click="addToShoppingList(c)"
+                    >
+                      <template #prepend>
+                        <v-icon color="amber-darken-3" size="18" class="me-2">mdi-cart-plus</v-icon>
+                      </template>
+                    </v-list-item>
+                    <v-list-item
+                      :title="t('components.buyComponent')"
+                      @click="openDirectPurchase(c)"
+                    >
+                      <template #prepend>
+                        <v-icon color="primary" size="18" class="me-2">mdi-cash-check</v-icon>
+                      </template>
+                    </v-list-item>
+                    <v-list-item
+                      :title="t('components.editComponent')"
+                      @click="openEditComponent(c)"
+                    >
+                      <template #prepend>
+                        <v-icon color="slate-700" size="18" class="me-2">mdi-pencil-outline</v-icon>
+                      </template>
+                    </v-list-item>
+                    <v-list-item
+                      :title="t('components.cloneComponent')"
+                      @click="openCloneComponent(c)"
+                    >
+                      <template #prepend>
+                        <v-icon color="slate-700" size="18" class="me-2">mdi-content-copy</v-icon>
+                      </template>
+                    </v-list-item>
+                    <v-list-item
+                      :title="t('components.printLabel')"
+                      @click="openPrintSingleLabel(c)"
+                    >
+                      <template #prepend>
+                        <v-icon color="slate-700" size="18" class="me-2">mdi-printer-outline</v-icon>
+                      </template>
+                    </v-list-item>
+                    <v-divider class="my-1" />
+                    <v-list-item
+                      :title="t('components.deleteComponent')"
+                      class="text-error"
+                      @click="openDeleteDialog(c)"
+                    >
+                      <template #prepend>
+                        <v-icon color="error" size="18" class="me-2">mdi-delete-outline</v-icon>
+                      </template>
+                    </v-list-item>
+                  </v-list>
+                </v-menu>
+              </template>
             </td>
           </tr>
 
           <tr v-if="components.length === 0 && !loading">
-            <td colspan="9" class="text-center py-8 text-disabled">
+            <td :colspan="visibleColumns.length + 2" class="text-center py-8 text-disabled">
               <v-icon size="40" class="mb-2">mdi-memory-off</v-icon>
               <div>{{ t('components.noComponentsMatching') }}</div>
             </td>
           </tr>
 
           <tr v-if="loading">
-            <td colspan="9" class="text-center py-8">
+            <td :colspan="visibleColumns.length + 2" class="text-center py-8">
               <v-progress-circular indeterminate color="primary" />
             </td>
           </tr>
         </tbody>
-      </v-table>
+        </v-table>
+      </div>
 
       <!-- Components Gallery View -->
       <div v-else class="pa-4 bg-slate-50 components-gallery">
@@ -1139,14 +1130,18 @@
 
 <script setup>
 import { ref, computed, watch, onMounted } from 'vue';
+import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import api, { resolveMediaUrl } from '../services/api';
 
+const router = useRouter();
 const { t } = useI18n();
 import MediaImage from '../components/MediaImage.vue';
 import MediaLightboxDialog from '../components/MediaLightboxDialog.vue';
 import PackageLink from '../components/PackageLink.vue';
 import CategorySelect from '../components/CategorySelect.vue';
+import ComponentTableCell from '../components/ComponentTableCell.vue';
+import { STANDARD_COLUMNS_MAP, getBuiltInDefaultTemplate } from '../utils/componentTableColumns';
 import CreateComponentDialog from '../components/CreateComponentDialog.vue';
 import ComponentDetailsDialog from '../components/ComponentDetailsDialog.vue';
 import PurchaseConfirmDialog from '../components/PurchaseConfirmDialog.vue';
@@ -1170,6 +1165,14 @@ const components = ref([]);
 const categories = ref([]);
 const packages = ref([]);
 const projects = ref([]);
+const vendors = ref([]);
+const componentGroups = ref([]);
+const tableTemplates = ref([]);
+const selectedTemplateId = ref(localStorage.getItem('bom_components_table_template_id') || '__builtin__');
+const previousTemplateIdBeforeCategory = ref(null);
+const actionsMode = ref('inline');
+const savingCells = ref(new Set());
+const componentsTableWrapperRef = ref(null);
 const totalComponents = ref(0);
 
 const showCreateDialog = ref(false);
@@ -1390,9 +1393,23 @@ watch(() => selectedCategories.value, async (newCatIds) => {
         customFilters.value[f.id] = { min: '', max: '', value: '' };
       }
     }
+
+    // Auto-switch to category-linked table template if available
+    const linkedTpl = tableTemplates.value.find(tpl => Number(tpl.categoryId) === Number(catId));
+    if (linkedTpl && String(selectedTemplateId.value) !== String(linkedTpl.id)) {
+      if (previousTemplateIdBeforeCategory.value === null) {
+        previousTemplateIdBeforeCategory.value = selectedTemplateId.value;
+      }
+      selectedTemplateId.value = linkedTpl.id;
+    }
   } else {
     activeCategoryFields.value = [];
     customFilters.value = {};
+
+    if (previousTemplateIdBeforeCategory.value !== null) {
+      selectedTemplateId.value = previousTemplateIdBeforeCategory.value;
+      previousTemplateIdBeforeCategory.value = null;
+    }
   }
 });
 
@@ -1676,16 +1693,268 @@ const handleComponentUpdated = (updatedComp) => {
   fetchComponents();
 };
 
+const allCustomFieldsMap = computed(() => {
+  const map = new Map();
+  for (const cat of categories.value) {
+    for (const f of (cat.customFields || [])) {
+      map.set(Number(f.id), {
+        ...f,
+        id: Number(f.id),
+        categoryId: Number(cat.ID),
+        categoryName: cat.category
+      });
+    }
+  }
+  return map;
+});
+
+const builtInTemplate = computed(() => getBuiltInDefaultTemplate());
+
+const templateSelectItems = computed(() => {
+  const items = [
+    { title: t('componentsTable.builtInDefaultName'), value: '__builtin__' }
+  ];
+  for (const tpl of tableTemplates.value) {
+    items.push({
+      title: tpl.isDefault ? `${tpl.name} (${t('componentsTable.defaultBadge')})` : tpl.name,
+      value: tpl.id
+    });
+  }
+  return items;
+});
+
+const activeTemplate = computed(() => {
+  if (selectedTemplateId.value && selectedTemplateId.value !== '__builtin__') {
+    const found = tableTemplates.value.find(tpl => String(tpl.id) === String(selectedTemplateId.value));
+    if (found) return found;
+  }
+  return builtInTemplate.value;
+});
+
+watch(activeTemplate, (tpl) => {
+  actionsMode.value = tpl?.actionsMode === 'compact' ? 'compact' : 'inline';
+}, { immediate: true });
+
+const visibleColumns = computed(() => {
+  const cols = activeTemplate.value?.columns || [];
+  return cols
+    .filter(c => c.visible !== false)
+    .map(c => {
+      if (c.type === 'standard') {
+        const def = STANDARD_COLUMNS_MAP[c.key];
+        return {
+          ...c,
+          align: def?.align || 'left',
+          editable: Boolean(def?.supportsInlineEdit && c.editable),
+          width: c.width || def?.defaultWidth || null
+        };
+      }
+      return {
+        ...c,
+        align: 'left',
+        editable: Boolean(c.editable),
+        width: c.width || null
+      };
+    });
+});
+
+const visibleColumnKeysSet = computed(() => new Set(visibleColumns.value.map(c => c.key)));
+
+const getColumnHeaderLabel = (col) => {
+  if (col.type === 'standard') {
+    const def = STANDARD_COLUMNS_MAP[col.key];
+    return def ? t(def.labelKey) : col.key;
+  }
+  const cf = allCustomFieldsMap.value.get(Number(col.fieldId));
+  if (!cf) return `#${col.fieldId}`;
+  return cf.unit ? `${cf.fieldLabel} (${cf.unit})` : cf.fieldLabel;
+};
+
+const onManualTemplateChange = (val) => {
+  previousTemplateIdBeforeCategory.value = null;
+  localStorage.setItem('bom_components_table_template_id', String(val));
+};
+
+const goToTableTemplatesSettings = () => {
+  router.push({ path: '/settings', query: { tab: 'components-table' } });
+};
+
+const isCellSaving = (componentId, colKey) => {
+  return savingCells.value.has(`${componentId}:${colKey}`);
+};
+
+const focusCell = (targetRow, targetCol) => {
+  const root = componentsTableWrapperRef.value;
+  if (!root) return false;
+  const td = root.querySelector(`td[data-row-idx="${targetRow}"][data-col-idx="${targetCol}"]`);
+  if (!td) return false;
+  const control = td.querySelector('input:not([disabled]):not([type="hidden"]), [tabindex]:not([tabindex="-1"]):not([disabled])');
+  if (!control) return false;
+  control.focus();
+  if (document.activeElement !== control && !control.contains(document.activeElement)) {
+    return false;
+  }
+  if (control.tagName === 'INPUT' && typeof control.select === 'function') {
+    try {
+      control.select();
+    } catch {
+      // Ignore input types that do not support select()
+    }
+  }
+  return true;
+};
+
+const isDropdownOpenForEvent = (e) => {
+  const target = e.target;
+  if (!target) return false;
+  if (target.getAttribute?.('aria-expanded') === 'true') return true;
+  const combobox = target.closest?.('[role="combobox"]');
+  if (combobox?.getAttribute('aria-expanded') === 'true') return true;
+  const inSelectControl = target.closest?.('.v-select, .v-autocomplete, .category-select-wrapper');
+  if (inSelectControl && document.querySelector('.v-overlay--active .v-list, .category-dropdown-card')) {
+    return true;
+  }
+  return false;
+};
+
+const onTableCellKeydown = (e, rowIdx, colIdx) => {
+  const key = e.key;
+  if (key !== 'ArrowUp' && key !== 'ArrowDown' && key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'Enter') {
+    return;
+  }
+  if (isDropdownOpenForEvent(e)) {
+    return;
+  }
+
+  const rowCount = components.value.length;
+  const colCount = visibleColumns.value.length;
+
+  if (key === 'ArrowUp' || key === 'ArrowDown') {
+    e.preventDefault();
+    const step = key === 'ArrowDown' ? 1 : -1;
+    for (let r = rowIdx + step; r >= 0 && r < rowCount; r += step) {
+      if (focusCell(r, colIdx)) break;
+    }
+    return;
+  }
+
+  if (key === 'Enter') {
+    e.preventDefault();
+    const step = e.shiftKey ? -1 : 1;
+    let moved = false;
+    for (let r = rowIdx + step; r >= 0 && r < rowCount; r += step) {
+      if (focusCell(r, colIdx)) {
+        moved = true;
+        break;
+      }
+    }
+    if (!moved && e.target?.blur) {
+      e.target.blur();
+    }
+    return;
+  }
+
+  if (key === 'ArrowLeft' || key === 'ArrowRight') {
+    const target = e.target;
+    if (target?.tagName === 'INPUT' && target.type !== 'number' && !target.readOnly) {
+      const valLen = (target.value || '').length;
+      const selStart = target.selectionStart;
+      const selEnd = target.selectionEnd;
+      if (typeof selStart === 'number' && typeof selEnd === 'number') {
+        const isAllSelected = selStart === 0 && selEnd === valLen;
+        if (key === 'ArrowLeft' && !isAllSelected && !(selStart === 0 && selEnd === 0)) {
+          return;
+        }
+        if (key === 'ArrowRight' && !isAllSelected && !(selStart === valLen && selEnd === valLen)) {
+          return;
+        }
+      }
+    }
+    e.preventDefault();
+    const step = key === 'ArrowRight' ? 1 : -1;
+    for (let c = colIdx + step; c >= 0 && c < colCount; c += step) {
+      if (focusCell(rowIdx, c)) break;
+    }
+  }
+};
+
+const setCellSaving = (componentId, colKey, state) => {
+  const next = new Set(savingCells.value);
+  const k = `${componentId}:${colKey}`;
+  if (state) next.add(k);
+  else next.delete(k);
+  savingCells.value = next;
+};
+
+const handleInlineStandardSave = async ({ component, dbField, value, columnKey }) => {
+  const key = columnKey || dbField;
+  setCellSaving(component.ID, key, true);
+  try {
+    const res = await api.patchComponentInline(component.ID, dbField, value);
+    if (res?.component) {
+      Object.assign(component, res.component);
+    }
+    notify(t('componentsTable.inlineSaveSuccess'));
+  } catch (err) {
+    notify(t('componentsTable.inlineSaveError') + ': ' + (err.response?.data?.error || err.message), 'error');
+  } finally {
+    setCellSaving(component.ID, key, false);
+  }
+};
+
+const handleInlineCustomSave = async ({ component, fieldId, value, columnKey }) => {
+  const key = columnKey || `custom:${fieldId}`;
+  setCellSaving(component.ID, key, true);
+  try {
+    const res = await api.patchComponentCustomField(component.ID, fieldId, value);
+    if (!Array.isArray(component.customFields)) {
+      component.customFields = [];
+    }
+    const idx = component.customFields.findIndex(f => Number(f.fieldId) === Number(fieldId));
+    if (res?.deleted) {
+      if (idx >= 0) component.customFields.splice(idx, 1);
+    } else if (res?.field) {
+      if (idx >= 0) {
+        component.customFields.splice(idx, 1, res.field);
+      } else {
+        component.customFields.push(res.field);
+      }
+    }
+    notify(t('componentsTable.inlineSaveSuccess'));
+  } catch (err) {
+    notify(t('componentsTable.inlineSaveError') + ': ' + (err.response?.data?.error || err.message), 'error');
+  } finally {
+    setCellSaving(component.ID, key, false);
+  }
+};
+
 const loadMeta = async () => {
   try {
-    const [cats, pkgs, projs] = await Promise.all([
+    const [cats, pkgs, projs, vends, grps, tpls] = await Promise.all([
       api.getCategories(),
       api.getPackages(),
-      api.getProjects()
+      api.getProjects(),
+      api.getVendors(),
+      api.getComponentGroups(),
+      api.getComponentTableTemplates().catch(() => [])
     ]);
     categories.value = cats || [];
     packages.value = pkgs || [];
     projects.value = projs || [];
+    vendors.value = vends || [];
+    componentGroups.value = grps || [];
+    tableTemplates.value = tpls || [];
+
+    const savedId = localStorage.getItem('bom_components_table_template_id');
+    const savedExists = savedId && savedId !== '__builtin__' && tableTemplates.value.some(x => String(x.id) === String(savedId));
+    if (savedExists) {
+      selectedTemplateId.value = Number(savedId);
+    } else if (savedId === '__builtin__') {
+      selectedTemplateId.value = '__builtin__';
+    } else {
+      const defTpl = tableTemplates.value.find(x => x.isDefault);
+      selectedTemplateId.value = defTpl ? defTpl.id : '__builtin__';
+    }
   } catch (err) {
     console.error('Failed to load metadata for filters:', err);
   }

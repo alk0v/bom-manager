@@ -1396,6 +1396,192 @@ router.patch('/:id/qty', async (req, res) => {
   }
 });
 
+// PATCH /api/components/:id/inline - quickly update a single standard component field
+router.patch('/:id/inline', async (req, res) => {
+  const componentId = parseInt(req.params.id, 10);
+  if (isNaN(componentId)) {
+    return res.status(400).json({ error: 'Invalid component ID' });
+  }
+
+  const { field, value } = req.body || {};
+  const allowedFields = new Set([
+    'component',
+    'marking',
+    'category_id',
+    'package_id',
+    'vendor_id',
+    'group_id',
+    'shortDescription',
+    'description',
+    'datasheetURL',
+    'qty',
+    'minQty'
+  ]);
+
+  if (!field || !allowedFields.has(field)) {
+    return res.status(400).json({ error: 'Unsupported or non-editable field' });
+  }
+
+  let dbVal = null;
+  if (field === 'component') {
+    const trimmed = value !== null && value !== undefined ? String(value).trim() : '';
+    if (!trimmed) {
+      return res.status(400).json({ error: 'Component name cannot be empty' });
+    }
+    dbVal = trimmed;
+  } else if (field === 'marking' || field === 'shortDescription' || field === 'description') {
+    dbVal = value !== null && value !== undefined ? String(value).trim() : '';
+  } else if (field === 'datasheetURL') {
+    const trimmed = value !== null && value !== undefined ? String(value).trim() : '';
+    dbVal = trimmed || null;
+  } else if (field === 'category_id' || field === 'vendor_id' || field === 'group_id') {
+    if (value === null || value === undefined || value === '') {
+      dbVal = null;
+    } else {
+      const parsed = parseInt(value, 10);
+      if (isNaN(parsed)) {
+        return res.status(400).json({ error: `Invalid integer value for ${field}` });
+      }
+      dbVal = parsed;
+    }
+  } else if (field === 'package_id') {
+    if (value === null || value === undefined || value === '') {
+      dbVal = 28;
+    } else {
+      const parsed = parseInt(value, 10);
+      if (isNaN(parsed)) {
+        return res.status(400).json({ error: 'Invalid integer value for package_id' });
+      }
+      dbVal = parsed;
+    }
+  } else if (field === 'qty' || field === 'minQty') {
+    const parsed = parseInt(value, 10);
+    if (isNaN(parsed) || parsed < 0) {
+      return res.status(400).json({ error: `${field} must be a non-negative integer` });
+    }
+    dbVal = parsed;
+  }
+
+  try {
+    const [existing] = await pool.query('SELECT ID FROM i_components WHERE ID = ?', [componentId]);
+    if (existing.length === 0) {
+      return res.status(404).json({ error: 'Component not found' });
+    }
+
+    await pool.query(`UPDATE i_components SET ${field} = ? WHERE ID = ?`, [dbVal, componentId]);
+
+    const [rows] = await pool.query(`
+      SELECT 
+        c.ID,
+        c.component,
+        c.category_id,
+        c.package_id,
+        c.vendor_id,
+        c.group_id,
+        c.description,
+        c.shortDescription,
+        c.marking,
+        c.datasheetURL,
+        c.photoURL,
+        c.qty,
+        COALESCE(c.minQty, 0) AS minQty,
+        cat.category,
+        pkg.package,
+        pkg.pinQuantity,
+        pkg.isSmd,
+        pkg.drawingURL,
+        v.name AS vendorName,
+        compg.name AS compatibilityGroupName
+      FROM i_components c
+      LEFT JOIN i_categories cat ON c.category_id = cat.ID
+      LEFT JOIN i_packages pkg ON c.package_id = pkg.ID
+      LEFT JOIN i_vendors v ON c.vendor_id = v.id
+      LEFT JOIN i_component_groups compg ON c.group_id = compg.id
+      WHERE c.ID = ?
+    `, [componentId]);
+
+    res.json({ success: true, component: rows[0] });
+  } catch (error) {
+    console.error('Error updating component inline field:', error);
+    res.status(500).json({ error: 'Failed to update component field', details: error.message });
+  }
+});
+
+// PATCH /api/components/:id/custom-fields/:fieldId - quickly upsert or clear a single custom attribute value
+router.patch('/:id/custom-fields/:fieldId', async (req, res) => {
+  const componentId = parseInt(req.params.id, 10);
+  const fieldId = parseInt(req.params.fieldId, 10);
+  if (isNaN(componentId) || isNaN(fieldId)) {
+    return res.status(400).json({ error: 'Invalid component ID or field ID' });
+  }
+
+  const { value } = req.body || {};
+
+  try {
+    const [compRows] = await pool.query('SELECT ID FROM i_components WHERE ID = ?', [componentId]);
+    if (compRows.length === 0) {
+      return res.status(404).json({ error: 'Component not found' });
+    }
+
+    const [fieldRows] = await pool.query(
+      'SELECT id, categoryId, fieldName, fieldLabel, fieldType, unit, options FROM t_category_fields WHERE id = ?',
+      [fieldId]
+    );
+    if (fieldRows.length === 0) {
+      return res.status(404).json({ error: 'Custom field not found' });
+    }
+    const fieldDef = fieldRows[0];
+
+    const strVal = value !== null && value !== undefined ? String(value).trim() : '';
+    if (strVal === '') {
+      await pool.query(
+        'DELETE FROM t_component_field_values WHERE componentId = ? AND fieldId = ?',
+        [componentId, fieldId]
+      );
+      return res.json({ success: true, deleted: true, fieldId });
+    }
+
+    const parsedNum = parseFloat(strVal);
+    const numValue = !isNaN(parsedNum) ? parsedNum : null;
+
+    const [existingVal] = await pool.query(
+      'SELECT id FROM t_component_field_values WHERE componentId = ? AND fieldId = ?',
+      [componentId, fieldId]
+    );
+
+    if (existingVal.length > 0) {
+      await pool.query(
+        'UPDATE t_component_field_values SET fieldValue = ?, numValue = ? WHERE id = ?',
+        [strVal, numValue, existingVal[0].id]
+      );
+    } else {
+      await pool.query(
+        'INSERT INTO t_component_field_values (componentId, fieldId, fieldValue, numValue) VALUES (?, ?, ?, ?)',
+        [componentId, fieldId, strVal, numValue]
+      );
+    }
+
+    res.json({
+      success: true,
+      deleted: false,
+      field: {
+        componentId,
+        fieldId,
+        fieldValue: strVal,
+        numValue,
+        fieldName: fieldDef.fieldName,
+        fieldLabel: fieldDef.fieldLabel,
+        fieldType: fieldDef.fieldType,
+        unit: fieldDef.unit,
+        options: fieldDef.options
+      }
+    });
+  } catch (error) {
+    console.error('Error updating component custom field:', error);
+    res.status(500).json({ error: 'Failed to update custom attribute', details: error.message });
+  }
+});
+
 // POST /api/components/orders/:orderId/deliver - Confirm delivery of an order
 router.post('/orders/:orderId/deliver', async (req, res) => {
   const orderId = req.params.orderId;

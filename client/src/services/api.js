@@ -131,6 +131,8 @@ export const api = {
   bulkUpdateComponents: (payload) => client.post('/components/bulk-update', payload).then(res => res.data),
   updateComponentMinQty: (id, minQty) => client.patch(`/components/${id}/min-qty`, { minQty }).then(res => res.data),
   updateComponentQty: (id, qty) => client.patch(`/components/${id}/qty`, { qty }).then(res => res.data),
+  patchComponentInline: (id, field, value) => client.patch(`/components/${id}/inline`, { field, value }).then(res => res.data),
+  patchComponentCustomField: (id, fieldId, value) => client.patch(`/components/${id}/custom-fields/${fieldId}`, { value }).then(res => res.data),
   purchaseComponent: (id, data) => client.post(`/components/${id}/purchase`, data).then(res => res.data),
   getComponentLinks: (id) => client.get(`/components/${id}/links`).then(res => res.data),
   addComponentLink: (id, data) => client.post(`/components/${id}/links`, data).then(res => res.data),
@@ -287,7 +289,14 @@ export const api = {
   },
   recalculateOrderCosts() {
     return client.post('/settings/currencies/recalculate').then(res => res.data);
-  }
+  },
+
+  // Component Table Templates
+  getComponentTableTemplates: () => client.get('/settings/component-table-templates').then(res => res.data),
+  createComponentTableTemplate: (data) => client.post('/settings/component-table-templates', data).then(res => res.data),
+  updateComponentTableTemplate: (id, data) => client.put(`/settings/component-table-templates/${id}`, data).then(res => res.data),
+  setDefaultComponentTableTemplate: (id) => client.patch(`/settings/component-table-templates/${id}/default`).then(res => res.data),
+  deleteComponentTableTemplate: (id) => client.delete(`/settings/component-table-templates/${id}`).then(res => res.data)
 };
 
 export default api;

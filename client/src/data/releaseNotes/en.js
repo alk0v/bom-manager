@@ -1,8 +1,40 @@
 export const releasesEn = [
   {
-    version: '0.3.9',
+    version: '0.4.0',
     date: '2026-11-29',
     isCurrent: true,
+    summary: 'Version 0.4.0 introduces thermal label printing for electronic components targeting Zebra QLn220 (24×14 mm), complete with a live preview, batch print queue, and a visual cell-based template editor.',
+    features: [
+      {
+        icon: 'mdi-printer-pos-outline',
+        color: 'primary',
+        title: 'Thermal Label Printing (Zebra QLn220, 24×14 mm)',
+        description: 'Added browser-based thermal label printing for components using an isolated print stylesheet calibrated for 24×14 mm labels at 203 DPI on Zebra QLn220 printers.'
+      },
+      {
+        icon: 'mdi-view-dashboard-edit-outline',
+        color: 'teal',
+        title: 'Visual Template & Cell Layout Editor',
+        description: 'Customize text-only label templates across 4 cell layouts: 1×1, 2×1, 1+2 (wide top cell + 2 half-wide bottom cells), and 2×2. Click any cell to assign component fields (Part Name, Package, Marking, Description, Category, Vendor, Mount Type, Pins, Specifications, Stock, ID, or Custom Text) and configure font size, bold, monospace, alignment, dividers, and outer border.'
+      },
+      {
+        icon: 'mdi-content-save-cog-outline',
+        color: 'indigo',
+        title: 'Saved Templates & Live Preview',
+        description: 'Includes 4 built-in default templates with support for saving changes, creating custom templates, deleting custom templates, restoring defaults, and previewing scaled labels in real time before printing.'
+      },
+      {
+        icon: 'mdi-printer-outline',
+        color: 'amber-darken-3',
+        title: 'Single & Batch Component Printing',
+        description: 'Print labels directly from the Components table, Gallery cards, bulk selection bar, or Component Details modal, with a print queue for toggling individual items and setting copy counts.'
+      }
+    ]
+  },
+  {
+    version: '0.3.9',
+    date: '2026-11-29',
+    isCurrent: false,
     summary: 'Version 0.3.9 introduces Vendors & Manufacturers tracking and Component Compatibility Groups across both MySQL and SQLite, allowing you to manage identical compatible parts from different vendors with independent stock, datasheets, and order histories.',
     features: [
       {
