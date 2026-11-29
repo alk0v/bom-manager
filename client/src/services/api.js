@@ -182,6 +182,17 @@ export const api = {
 
   getStorages: () => client.get('/storages').then(res => res.data),
 
+  // Vendors & Compatibility Groups
+  getVendors: () => client.get('/vendors').then(res => res.data),
+  createVendor: (data) => client.post('/vendors', data).then(res => res.data),
+  updateVendor: (id, data) => client.put(`/vendors/${id}`, data).then(res => res.data),
+  deleteVendor: (id, force = false) => client.delete(`/vendors/${id}`, { params: { force } }).then(res => res.data),
+
+  getComponentGroups: () => client.get('/component-groups').then(res => res.data),
+  createComponentGroup: (data) => client.post('/component-groups', data).then(res => res.data),
+  updateComponentGroup: (id, data) => client.put(`/component-groups/${id}`, data).then(res => res.data),
+  deleteComponentGroup: (id) => client.delete(`/component-groups/${id}`).then(res => res.data),
+
   // Tags
   getTags: () => client.get('/tags').then(res => res.data),
   createTag: (name) => client.post('/tags', { name }).then(res => res.data),

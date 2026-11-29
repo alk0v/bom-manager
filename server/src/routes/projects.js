@@ -189,6 +189,8 @@ router.get('/:id/bom', async (req, res) => {
         b.comment,
         c.category_id AS categoryId,
         c.package_id AS packageId,
+        c.vendor_id AS vendorId,
+        c.group_id AS groupId,
         c.component,
         c.description AS componentDescription,
         c.shortDescription,
@@ -201,6 +203,8 @@ router.get('/:id/bom', async (req, res) => {
         pkg.pinQuantity,
         pkg.isSmd,
         pkg.drawingURL,
+        v.name AS vendorName,
+        compg.name AS compatibilityGroupName,
         CASE 
           WHEN c.qty >= b.quantity THEN 1 
           ELSE 0 
@@ -215,6 +219,8 @@ router.get('/:id/bom', async (req, res) => {
       LEFT JOIN i_components c ON b.componentId = c.ID
       LEFT JOIN i_categories cat ON c.category_id = cat.ID
       LEFT JOIN i_packages pkg ON c.package_id = pkg.ID
+      LEFT JOIN i_vendors v ON c.vendor_id = v.id
+      LEFT JOIN i_component_groups compg ON c.group_id = compg.id
       LEFT JOIN (
         SELECT componentId, COALESCE(convertedPrice, price) AS latestPrice, date AS latestOrderDate, url AS latestOrderUrl, details AS latestOrderDetails
         FROM (
@@ -246,6 +252,8 @@ router.get('/:id/bom', async (req, res) => {
           c.datasheetURL,
           c.photoURL AS componentPhotoURL,
           c.qty AS stockQuantity,
+          c.vendor_id AS vendorId,
+          v.name AS vendorName,
           cat.category,
           pkg.package,
           pkg.isSmd,
@@ -255,6 +263,7 @@ router.get('/:id/bom', async (req, res) => {
         JOIN i_components c ON s.componentId = c.ID
         LEFT JOIN i_categories cat ON c.category_id = cat.ID
         LEFT JOIN i_packages pkg ON c.package_id = pkg.ID
+        LEFT JOIN i_vendors v ON c.vendor_id = v.id
         LEFT JOIN (
           SELECT componentId, COALESCE(convertedPrice, price) AS latestPrice
           FROM (
@@ -274,8 +283,40 @@ router.get('/:id/bom', async (req, res) => {
         subsByBomId[sub.bomId].push(sub);
       }
 
+      // Fetch compatible vendor variants for BOM items that belong to a compatibility group
+      const groupIds = [...new Set(rows.map(r => r.groupId).filter(Boolean))];
+      const compatByGroup = {};
+      if (groupIds.length > 0) {
+        const gPlaceholders = groupIds.map(() => '?').join(',');
+        const [compatRows] = await pool.query(`
+          SELECT
+            c.ID AS componentId,
+            c.group_id AS groupId,
+            c.component,
+            c.vendor_id AS vendorId,
+            v.name AS vendorName,
+            c.marking,
+            c.qty AS stockQuantity,
+            c.photoURL AS componentPhotoURL,
+            c.datasheetURL,
+            pkg.package
+          FROM i_components c
+          LEFT JOIN i_vendors v ON c.vendor_id = v.id
+          LEFT JOIN i_packages pkg ON c.package_id = pkg.ID
+          WHERE c.group_id IN (${gPlaceholders})
+          ORDER BY c.qty DESC, v.name ASC, c.component ASC
+        `, groupIds);
+        for (const cr of compatRows) {
+          if (!compatByGroup[cr.groupId]) compatByGroup[cr.groupId] = [];
+          compatByGroup[cr.groupId].push(cr);
+        }
+      }
+
       for (const row of rows) {
         row.substitutes = subsByBomId[row.bomId] || [];
+        row.compatibleVariants = row.groupId
+          ? (compatByGroup[row.groupId] || []).filter(cv => Number(cv.componentId) !== Number(row.componentId))
+          : [];
       }
     }
 

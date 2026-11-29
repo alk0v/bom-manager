@@ -53,6 +53,11 @@ const routes = [
     component: () => import('../views/dictionaries/PackagesDictionaryView.vue')
   },
   {
+    path: '/dictionaries/vendors',
+    name: 'VendorsDictionary',
+    component: () => import('../views/dictionaries/VendorsDictionaryView.vue')
+  },
+  {
     path: '/reports',
     name: 'Reports',
     component: ReportsView

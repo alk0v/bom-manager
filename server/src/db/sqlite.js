@@ -77,6 +77,8 @@ function initSchema() {
       component TEXT,
       category_id INTEGER,
       package_id INTEGER DEFAULT 28,
+      vendor_id INTEGER DEFAULT NULL,
+      group_id INTEGER DEFAULT NULL,
       description TEXT,
       shortDescription TEXT,
       marking TEXT,
@@ -84,6 +86,21 @@ function initSchema() {
       photoURL TEXT,
       qty INTEGER DEFAULT 0,
       minQty INTEGER DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS i_vendors (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE,
+      website TEXT DEFAULT NULL,
+      notes TEXT DEFAULT NULL,
+      createdAt TEXT DEFAULT (datetime('now', 'localtime'))
+    );
+
+    CREATE TABLE IF NOT EXISTS i_component_groups (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE,
+      notes TEXT DEFAULT NULL,
+      createdAt TEXT DEFAULT (datetime('now', 'localtime'))
     );
 
     CREATE TABLE IF NOT EXISTS t_bom (
@@ -253,7 +270,26 @@ function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_cfv_field ON t_component_field_values (fieldId);
     CREATE INDEX IF NOT EXISTS idx_cfv_num ON t_component_field_values (numValue);
     CREATE INDEX IF NOT EXISTS idx_cl_comp ON t_component_links (componentId);
+    CREATE INDEX IF NOT EXISTS idx_vendor_name ON i_vendors (name);
+    CREATE INDEX IF NOT EXISTS idx_comp_grp_name ON i_component_groups (name);
+    CREATE INDEX IF NOT EXISTS idx_comp_vendor ON i_components (vendor_id);
+    CREATE INDEX IF NOT EXISTS idx_comp_group ON i_components (group_id);
   `);
+
+  // Ensure migration columns for i_components (vendor_id, group_id)
+  try {
+    const compCols = db.prepare("PRAGMA table_info(i_components)").all();
+    if (!compCols.some(c => c.name === 'vendor_id')) {
+      db.prepare("ALTER TABLE i_components ADD COLUMN vendor_id INTEGER DEFAULT NULL").run();
+      console.log('[Database:SQLite] Added "vendor_id" column to i_components.');
+    }
+    if (!compCols.some(c => c.name === 'group_id')) {
+      db.prepare("ALTER TABLE i_components ADD COLUMN group_id INTEGER DEFAULT NULL").run();
+      console.log('[Database:SQLite] Added "group_id" column to i_components.');
+    }
+  } catch (err) {
+    console.warn('[Database:SQLite] Migration notice on i_components:', err.message);
+  }
 
   // Ensure migration columns for t_orders
   try {

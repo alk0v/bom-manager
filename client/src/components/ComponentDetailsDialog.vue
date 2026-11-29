@@ -130,6 +130,24 @@
                   </v-chip>
                 </div>
 
+                <!-- Vendor & Compatibility Group -->
+                <v-row dense class="mb-2" v-if="displayComponent.vendorName || displayComponent.compatibilityGroupName">
+                  <v-col cols="6" v-if="displayComponent.vendorName">
+                    <div class="text-caption text-disabled text-uppercase font-weight-bold">{{ t('dialogs.vendor') }}</div>
+                    <div class="text-body-2 font-weight-medium text-slate-800 d-flex align-center gap-1">
+                      <v-icon size="15" color="amber-darken-3">mdi-factory</v-icon>
+                      <span>{{ displayComponent.vendorName }}</span>
+                    </div>
+                  </v-col>
+                  <v-col cols="6" v-if="displayComponent.compatibilityGroupName">
+                    <div class="text-caption text-disabled text-uppercase font-weight-bold">{{ t('dialogs.compatibilityGroup') }}</div>
+                    <div class="text-body-2 font-weight-medium text-slate-800 d-flex align-center gap-1">
+                      <v-icon size="15" color="primary">mdi-swap-horizontal-circle-outline</v-icon>
+                      <span>{{ displayComponent.compatibilityGroupName }}</span>
+                    </div>
+                  </v-col>
+                </v-row>
+
                 <!-- Marking -->
                 <div class="text-caption text-disabled text-uppercase font-weight-bold">{{ t('componentDetailsModal.markingCode') }}</div>
                 <div class="text-body-2 font-mono mb-2 text-slate-800">
@@ -236,6 +254,35 @@
             </p>
 
 
+            <v-divider class="my-3" v-if="displayComponent.compatibleComponents?.length > 0" />
+            <div v-if="displayComponent.compatibleComponents?.length > 0" class="mb-2">
+              <div class="text-caption text-disabled text-uppercase font-weight-bold mb-2 d-flex align-center gap-1">
+                <v-icon size="16" color="primary">mdi-swap-horizontal-circle-outline</v-icon>
+                <span>{{ t('componentDetailsModal.compatibleVariants') }} ({{ displayComponent.compatibleComponents.length }})</span>
+              </div>
+              <div class="border rounded-lg overflow-hidden">
+                <v-table density="compact" class="bg-white">
+                  <thead>
+                    <tr class="bg-slate-50 text-caption font-weight-bold">
+                      <th class="text-left py-2">{{ t('dialogs.partNumber') }}</th>
+                      <th class="text-left py-2">{{ t('dialogs.vendor') }}</th>
+                      <th class="text-left py-2">{{ t('dialogs.package') }}</th>
+                      <th class="text-right py-2">{{ t('common.stock') }}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="cv in displayComponent.compatibleComponents" :key="cv.ID">
+                      <td class="font-mono font-weight-bold text-primary">{{ cv.component }}</td>
+                      <td class="text-body-2 text-slate-700">{{ cv.vendorName || '—' }}</td>
+                      <td class="font-mono text-caption text-slate-600">{{ cv.package || '—' }}</td>
+                      <td class="text-right font-mono font-weight-bold" :class="cv.qty > 0 ? 'text-success' : 'text-slate-400'">
+                        {{ cv.qty ?? 0 }}
+                      </td>
+                    </tr>
+                  </tbody>
+                </v-table>
+              </div>
+            </div>
           </v-window-item>
 
           <!-- TAB 2: USED IN PROJECTS -->

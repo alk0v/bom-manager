@@ -1,8 +1,46 @@
 export const releasesEn = [
   {
+    version: '0.3.9',
+    date: '2026-11-29',
+    isCurrent: true,
+    summary: 'Version 0.3.9 introduces Vendors & Manufacturers tracking and Component Compatibility Groups across both MySQL and SQLite, allowing you to manage identical compatible parts from different vendors with independent stock, datasheets, and order histories.',
+    features: [
+      {
+        icon: 'mdi-factory',
+        color: 'amber-darken-3',
+        title: 'Vendors & Manufacturers Dictionary',
+        description: 'Added a dedicated Vendors dictionary (/dictionaries/vendors) to manage component manufacturers (e.g., Nichicon, Rubycon, Yageo, Texas Instruments) with website links, notes, and component counts.'
+      },
+      {
+        icon: 'mdi-swap-horizontal-circle-outline',
+        color: 'primary',
+        title: 'Component Compatibility Groups',
+        description: 'Link functionally identical components from different vendors via Compatibility Groups. Compatible variants are surfaced automatically in the Components catalog, Component Details modal, and Project BOM responses.'
+      },
+      {
+        icon: 'mdi-content-copy',
+        color: 'teal',
+        title: 'Quick Vendor & Group Assignment',
+        description: 'Assign or quick-create Vendors and Compatibility Groups directly inside the Create/Edit Component dialog. Cloning a component preserves its compatibility group so adding another vendor variant takes seconds.'
+      },
+      {
+        icon: 'mdi-database-sync-outline',
+        color: 'indigo',
+        title: 'Dual MySQL & SQLite Schema Support',
+        description: 'Automatic schema creation and migration for i_vendors, i_component_groups, and i_components (vendor_id, group_id) across both MySQL and SQLite backends.'
+      },
+      {
+        icon: 'mdi-file-delimited-outline',
+        color: 'slate-700',
+        title: 'CSV Component Import Column Mapping Fix',
+        description: 'Fixed an issue in CSV component import where shortDescription values were also placed into the description field when shortDescription appeared before description (as in the CSV template). Header matching now prioritizes exact matches and prevents reusing already-matched columns.'
+      }
+    ]
+  },
+  {
     version: '0.3.8',
     date: '2026-11-15',
-    isCurrent: true,
+    isCurrent: false,
     summary: 'Version 0.3.8 introduces a Gallery view mode and 1-click quick-filtering for Category and Package chips in the Components catalog, package footprint preview modals with vertically aligned preview icons, fixes package footprint drawing uploads in the Packages dictionary modal window, and improves quick-pickup options from saved supplier links and previous orders in the purchase confirmation dialog.',
     features: [
       {

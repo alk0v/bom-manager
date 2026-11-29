@@ -500,8 +500,30 @@
 
             <!-- Name & Marking -->
             <td>
-              <div class="font-mono font-weight-bold text-body-2 text-primary cursor-pointer hover-underline" @click="viewDetails(c)">
-                {{ c.component }}
+              <div class="d-flex align-center gap-1 flex-wrap">
+                <span class="font-mono font-weight-bold text-body-2 text-primary cursor-pointer hover-underline" @click="viewDetails(c)">
+                  {{ c.component }}
+                </span>
+                <v-chip
+                  v-if="c.vendorName"
+                  size="x-small"
+                  variant="outlined"
+                  color="amber-darken-3"
+                  class="font-weight-medium"
+                >
+                  {{ c.vendorName }}
+                </v-chip>
+                <v-chip
+                  v-if="c.compatibleCount > 0"
+                  size="x-small"
+                  variant="tonal"
+                  color="teal-darken-2"
+                  class="font-mono font-weight-medium cursor-pointer"
+                  :title="t('componentDetailsModal.compatibleVariants')"
+                  @click="viewDetails(c)"
+                >
+                  +{{ c.compatibleCount }}
+                </v-chip>
               </div>
               <div class="d-flex align-center gap-1 text-caption font-mono" v-if="c.marking || c.datasheetURL">
                 <span v-if="c.marking" class="text-disabled">

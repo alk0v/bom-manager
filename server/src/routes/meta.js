@@ -900,4 +900,228 @@ router.delete('/tags/:id', async (req, res) => {
   }
 });
 
+// ==========================================
+// VENDORS CRUD
+// ==========================================
+
+// GET /api/vendors - list all vendors with component counts
+router.get('/vendors', async (req, res) => {
+  try {
+    const [rows] = await pool.query(`
+      SELECT
+        v.id,
+        v.name,
+        v.website,
+        v.notes,
+        v.createdAt,
+        COUNT(c.ID) AS componentCount
+      FROM i_vendors v
+      LEFT JOIN i_components c ON v.id = c.vendor_id
+      GROUP BY v.id, v.name, v.website, v.notes, v.createdAt
+      ORDER BY v.name ASC
+    `);
+    res.json(rows.map(r => ({
+      ...r,
+      id: Number(r.id),
+      componentCount: Number(r.componentCount) || 0
+    })));
+  } catch (error) {
+    console.error('Error fetching vendors:', error);
+    res.status(500).json({ error: 'Failed to fetch vendors', details: error.message });
+  }
+});
+
+// POST /api/vendors - create vendor
+router.post('/vendors', async (req, res) => {
+  const { name, website = null, notes = null } = req.body;
+  if (!name || !name.trim()) {
+    return res.status(400).json({ error: 'Vendor name is required' });
+  }
+  const trimmed = name.trim();
+  try {
+    const [existing] = await pool.query('SELECT id FROM i_vendors WHERE LOWER(name) = LOWER(?)', [trimmed]);
+    if (existing.length > 0) {
+      return res.status(400).json({ error: 'A vendor with this name already exists', id: existing[0].id });
+    }
+    const [result] = await pool.query(
+      'INSERT INTO i_vendors (name, website, notes) VALUES (?, ?, ?)',
+      [trimmed, website ? website.trim() : null, notes ? notes.trim() : null]
+    );
+    res.status(201).json({
+      id: result.insertId,
+      name: trimmed,
+      website: website ? website.trim() : null,
+      notes: notes ? notes.trim() : null,
+      componentCount: 0
+    });
+  } catch (error) {
+    console.error('Error creating vendor:', error);
+    res.status(500).json({ error: 'Failed to create vendor', details: error.message });
+  }
+});
+
+// PUT /api/vendors/:id - update vendor
+router.put('/vendors/:id', async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const { name, website = null, notes = null } = req.body;
+  if (isNaN(id)) {
+    return res.status(400).json({ error: 'Invalid vendor ID' });
+  }
+  if (!name || !name.trim()) {
+    return res.status(400).json({ error: 'Vendor name is required' });
+  }
+  const trimmed = name.trim();
+  try {
+    const [existing] = await pool.query('SELECT id FROM i_vendors WHERE LOWER(name) = LOWER(?) AND id != ?', [trimmed, id]);
+    if (existing.length > 0) {
+      return res.status(400).json({ error: 'Another vendor with this name already exists' });
+    }
+    await pool.query(
+      'UPDATE i_vendors SET name = ?, website = ?, notes = ? WHERE id = ?',
+      [trimmed, website ? website.trim() : null, notes ? notes.trim() : null, id]
+    );
+    res.json({
+      success: true,
+      id,
+      name: trimmed,
+      website: website ? website.trim() : null,
+      notes: notes ? notes.trim() : null
+    });
+  } catch (error) {
+    console.error('Error updating vendor:', error);
+    res.status(500).json({ error: 'Failed to update vendor', details: error.message });
+  }
+});
+
+// DELETE /api/vendors/:id - delete vendor (with usage safeguard)
+router.delete('/vendors/:id', async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const force = req.query.force === 'true';
+  if (isNaN(id)) {
+    return res.status(400).json({ error: 'Invalid vendor ID' });
+  }
+  try {
+    const [compRows] = await pool.query('SELECT COUNT(*) AS count FROM i_components WHERE vendor_id = ?', [id]);
+    const count = Number(compRows[0]?.count || 0);
+    if (count > 0 && !force) {
+      return res.status(409).json({
+        error: `Vendor is used by ${count} component(s)`,
+        componentCount: count
+      });
+    }
+    if (count > 0) {
+      await pool.query('UPDATE i_components SET vendor_id = NULL WHERE vendor_id = ?', [id]);
+    }
+    await pool.query('DELETE FROM i_vendors WHERE id = ?', [id]);
+    res.json({ success: true, id, unlinkedComponents: count });
+  } catch (error) {
+    console.error('Error deleting vendor:', error);
+    res.status(500).json({ error: 'Failed to delete vendor', details: error.message });
+  }
+});
+
+// ==========================================
+// COMPONENT COMPATIBILITY GROUPS CRUD
+// ==========================================
+
+// GET /api/component-groups - list all compatibility groups
+router.get('/component-groups', async (req, res) => {
+  try {
+    const [rows] = await pool.query(`
+      SELECT
+        g.id,
+        g.name,
+        g.notes,
+        g.createdAt,
+        COUNT(c.ID) AS componentCount,
+        COALESCE(SUM(c.qty), 0) AS totalStock
+      FROM i_component_groups g
+      LEFT JOIN i_components c ON g.id = c.group_id
+      GROUP BY g.id, g.name, g.notes, g.createdAt
+      ORDER BY g.name ASC
+    `);
+    res.json(rows.map(r => ({
+      ...r,
+      id: Number(r.id),
+      componentCount: Number(r.componentCount) || 0,
+      totalStock: Number(r.totalStock) || 0
+    })));
+  } catch (error) {
+    console.error('Error fetching component groups:', error);
+    res.status(500).json({ error: 'Failed to fetch component groups', details: error.message });
+  }
+});
+
+// POST /api/component-groups - create compatibility group
+router.post('/component-groups', async (req, res) => {
+  const { name, notes = null } = req.body;
+  if (!name || !name.trim()) {
+    return res.status(400).json({ error: 'Compatibility group name is required' });
+  }
+  const trimmed = name.trim();
+  try {
+    const [existing] = await pool.query('SELECT id FROM i_component_groups WHERE LOWER(name) = LOWER(?)', [trimmed]);
+    if (existing.length > 0) {
+      return res.json(existing[0]);
+    }
+    const [result] = await pool.query(
+      'INSERT INTO i_component_groups (name, notes) VALUES (?, ?)',
+      [trimmed, notes ? notes.trim() : null]
+    );
+    res.status(201).json({
+      id: result.insertId,
+      name: trimmed,
+      notes: notes ? notes.trim() : null,
+      componentCount: 0,
+      totalStock: 0
+    });
+  } catch (error) {
+    console.error('Error creating component group:', error);
+    res.status(500).json({ error: 'Failed to create component group', details: error.message });
+  }
+});
+
+// PUT /api/component-groups/:id - update compatibility group
+router.put('/component-groups/:id', async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  const { name, notes = null } = req.body;
+  if (isNaN(id)) {
+    return res.status(400).json({ error: 'Invalid group ID' });
+  }
+  if (!name || !name.trim()) {
+    return res.status(400).json({ error: 'Compatibility group name is required' });
+  }
+  const trimmed = name.trim();
+  try {
+    const [existing] = await pool.query('SELECT id FROM i_component_groups WHERE LOWER(name) = LOWER(?) AND id != ?', [trimmed, id]);
+    if (existing.length > 0) {
+      return res.status(400).json({ error: 'Another compatibility group with this name already exists' });
+    }
+    await pool.query(
+      'UPDATE i_component_groups SET name = ?, notes = ? WHERE id = ?',
+      [trimmed, notes ? notes.trim() : null, id]
+    );
+    res.json({ success: true, id, name: trimmed, notes: notes ? notes.trim() : null });
+  } catch (error) {
+    console.error('Error updating component group:', error);
+    res.status(500).json({ error: 'Failed to update component group', details: error.message });
+  }
+});
+
+// DELETE /api/component-groups/:id - delete compatibility group
+router.delete('/component-groups/:id', async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) {
+    return res.status(400).json({ error: 'Invalid group ID' });
+  }
+  try {
+    await pool.query('UPDATE i_components SET group_id = NULL WHERE group_id = ?', [id]);
+    await pool.query('DELETE FROM i_component_groups WHERE id = ?', [id]);
+    res.json({ success: true, id });
+  } catch (error) {
+    console.error('Error deleting component group:', error);
+    res.status(500).json({ error: 'Failed to delete component group', details: error.message });
+  }
+});
+
 module.exports = router;

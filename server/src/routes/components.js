@@ -30,6 +30,9 @@ router.get('/', async (req, res) => {
       packageIds,
       projectId,
       groupId,
+      vendorId,
+      vendorIds,
+      compatibilityGroupId,
       isSmd,
       minPins,
       maxPins,
@@ -44,9 +47,9 @@ router.get('/', async (req, res) => {
 
     // Search keyword across multiple fields
     if (search && search.trim()) {
-      whereClauses.push('(c.component LIKE ? OR c.description LIKE ? OR c.marking LIKE ? OR c.shortDescription LIKE ?)');
+      whereClauses.push('(c.component LIKE ? OR c.description LIKE ? OR c.marking LIKE ? OR c.shortDescription LIKE ? OR v.name LIKE ?)');
       const term = `%${search.trim()}%`;
-      params.push(term, term, term, term);
+      params.push(term, term, term, term, term);
     }
 
     // Category Group filter
@@ -94,6 +97,34 @@ router.get('/', async (req, res) => {
       const placeholders = parsedPackageIds.map(() => '?').join(', ');
       whereClauses.push(`c.package_id IN (${placeholders})`);
       params.push(...parsedPackageIds);
+    }
+
+    // Vendor filter (multi-choice supported)
+    let parsedVendorIds = [];
+    if (vendorIds) {
+      if (Array.isArray(vendorIds)) {
+        parsedVendorIds = vendorIds.map(x => parseInt(x, 10)).filter(x => !isNaN(x));
+      } else if (typeof vendorIds === 'string') {
+        parsedVendorIds = vendorIds.split(',').map(x => parseInt(x, 10)).filter(x => !isNaN(x));
+      }
+    } else if (vendorId) {
+      const parsed = parseInt(vendorId, 10);
+      if (!isNaN(parsed)) parsedVendorIds = [parsed];
+    }
+
+    if (parsedVendorIds.length > 0) {
+      const placeholders = parsedVendorIds.map(() => '?').join(', ');
+      whereClauses.push(`c.vendor_id IN (${placeholders})`);
+      params.push(...parsedVendorIds);
+    }
+
+    // Compatibility group filter
+    if (compatibilityGroupId) {
+      const parsedCompGroup = parseInt(compatibilityGroupId, 10);
+      if (!isNaN(parsedCompGroup)) {
+        whereClauses.push('c.group_id = ?');
+        params.push(parsedCompGroup);
+      }
     }
 
     // Project filter (components linked to project BOM)
@@ -204,6 +235,7 @@ router.get('/', async (req, res) => {
       FROM i_components c
       LEFT JOIN i_categories cat ON c.category_id = cat.ID
       LEFT JOIN i_packages pkg ON c.package_id = pkg.ID
+      LEFT JOIN i_vendors v ON c.vendor_id = v.id
       ${whereSql}
     `;
     const [countRows] = await pool.query(countQuery, params);
@@ -215,6 +247,8 @@ router.get('/', async (req, res) => {
         c.component,
         c.category_id,
         c.package_id,
+        c.vendor_id,
+        c.group_id,
         c.description,
         c.shortDescription,
         c.marking,
@@ -228,11 +262,16 @@ router.get('/', async (req, res) => {
         pkg.package,
         pkg.pinQuantity,
         pkg.isSmd,
-        pkg.drawingURL
+        pkg.drawingURL,
+        v.name AS vendorName,
+        compg.name AS compatibilityGroupName,
+        (SELECT COUNT(*) FROM i_components c2 WHERE c2.group_id = c.group_id AND c.group_id IS NOT NULL AND c2.ID != c.ID) AS compatibleCount
       FROM i_components c
       LEFT JOIN i_categories cat ON c.category_id = cat.ID
       LEFT JOIN i_category_groups cg ON cat.groupId = cg.id
       LEFT JOIN i_packages pkg ON c.package_id = pkg.ID
+      LEFT JOIN i_vendors v ON c.vendor_id = v.id
+      LEFT JOIN i_component_groups compg ON c.group_id = compg.id
       ${whereSql}
       ORDER BY c.component ASC
       LIMIT ? OFFSET ?
@@ -701,6 +740,8 @@ router.get('/:id', async (req, res) => {
         c.component,
         c.category_id,
         c.package_id,
+        c.vendor_id,
+        c.group_id,
         c.description,
         c.shortDescription,
         c.marking,
@@ -712,10 +753,15 @@ router.get('/:id', async (req, res) => {
         pkg.package,
         pkg.pinQuantity,
         pkg.isSmd,
-        pkg.drawingURL
+        pkg.drawingURL,
+        v.name AS vendorName,
+        v.website AS vendorWebsite,
+        compg.name AS compatibilityGroupName
       FROM i_components c
       LEFT JOIN i_categories cat ON c.category_id = cat.ID
       LEFT JOIN i_packages pkg ON c.package_id = pkg.ID
+      LEFT JOIN i_vendors v ON c.vendor_id = v.id
+      LEFT JOIN i_component_groups compg ON c.group_id = compg.id
       WHERE c.ID = ?
     `, [req.params.id]);
 
@@ -879,6 +925,29 @@ router.get('/:id', async (req, res) => {
       };
     });
 
+    // Fetch compatible vendor variants sharing the same group_id
+    component.compatibleComponents = [];
+    if (component.group_id) {
+      const [compatRows] = await pool.query(`
+        SELECT
+          c.ID,
+          c.component,
+          c.vendor_id,
+          v.name AS vendorName,
+          c.marking,
+          c.qty,
+          c.photoURL,
+          c.datasheetURL,
+          pkg.package
+        FROM i_components c
+        LEFT JOIN i_vendors v ON c.vendor_id = v.id
+        LEFT JOIN i_packages pkg ON c.package_id = pkg.ID
+        WHERE c.group_id = ? AND c.ID != ?
+        ORDER BY c.qty DESC, v.name ASC, c.component ASC
+      `, [component.group_id, component.ID]);
+      component.compatibleComponents = compatRows;
+    }
+
     res.json(component);
   } catch (error) {
     console.error('Error fetching component:', error);
@@ -959,6 +1028,8 @@ router.post('/', async (req, res) => {
     component,
     category_id = null,
     package_id = 28,
+    vendor_id = null,
+    group_id = null,
     description = '',
     shortDescription = '',
     marking = '',
@@ -978,16 +1049,20 @@ router.post('/', async (req, res) => {
   const parsedMinQty = minQty !== undefined && minQty !== null ? (parseInt(minQty, 10) || 0) : 0;
   const parsedCategoryId = category_id ? parseInt(category_id, 10) : null;
   const parsedPackageId = package_id ? parseInt(package_id, 10) : 28;
+  const parsedVendorId = vendor_id ? parseInt(vendor_id, 10) : null;
+  const parsedGroupId = group_id ? parseInt(group_id, 10) : null;
 
   try {
     const [result] = await pool.query(
       `INSERT INTO i_components 
-       (component, category_id, package_id, description, shortDescription, marking, datasheetURL, photoURL, qty, minQty)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (component, category_id, package_id, vendor_id, group_id, description, shortDescription, marking, datasheetURL, photoURL, qty, minQty)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         component.trim(),
         parsedCategoryId,
         parsedPackageId,
+        parsedVendorId,
+        parsedGroupId,
         description ? description.trim() : '',
         shortDescription ? shortDescription.trim() : '',
         marking ? marking.trim() : '',
@@ -1169,6 +1244,8 @@ router.put('/:id', async (req, res) => {
     component,
     category_id,
     package_id,
+    vendor_id,
+    group_id,
     description,
     shortDescription,
     marking,
@@ -1190,6 +1267,8 @@ router.put('/:id', async (req, res) => {
     const parsedQty = qty !== undefined && qty !== null ? (parseInt(qty, 10) || 0) : 0;
     const parsedCategoryId = category_id !== undefined ? (category_id ? parseInt(category_id, 10) : null) : undefined;
     const parsedPackageId = package_id !== undefined ? (package_id ? parseInt(package_id, 10) : 28) : undefined;
+    const parsedVendorId = vendor_id !== undefined ? (vendor_id ? parseInt(vendor_id, 10) : null) : undefined;
+    const parsedGroupId = group_id !== undefined ? (group_id ? parseInt(group_id, 10) : null) : undefined;
 
     let updateFields = [];
     let updateParams = [];
@@ -1205,6 +1284,14 @@ router.put('/:id', async (req, res) => {
     if (parsedPackageId !== undefined) {
       updateFields.push('package_id = ?');
       updateParams.push(parsedPackageId);
+    }
+    if (parsedVendorId !== undefined) {
+      updateFields.push('vendor_id = ?');
+      updateParams.push(parsedVendorId);
+    }
+    if (parsedGroupId !== undefined) {
+      updateFields.push('group_id = ?');
+      updateParams.push(parsedGroupId);
     }
     if (description !== undefined) {
       updateFields.push('description = ?');
