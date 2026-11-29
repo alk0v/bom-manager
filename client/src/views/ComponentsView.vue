@@ -245,6 +245,19 @@
             </v-btn>
 
             <v-btn
+              variant="outlined"
+              color="primary"
+              size="small"
+              prepend-icon="mdi-printer-outline"
+              class="font-weight-bold"
+              :disabled="components.length === 0"
+              @click="openPrintLabels"
+              :title="t('components.printLabelsTooltip')"
+            >
+              {{ t('components.printLabels') }}
+            </v-btn>
+
+            <v-btn
               v-if="selectedCount > 0"
               color="primary"
               variant="tonal"
@@ -415,6 +428,17 @@
               color="primary"
               variant="outlined"
               size="small"
+              prepend-icon="mdi-printer-outline"
+              class="font-weight-bold px-3"
+              @click="openPrintLabels"
+              :title="t('components.printLabelsTooltip')"
+            >
+              {{ t('components.printSelectedLabels', { count: selectedCount }) }}
+            </v-btn>
+            <v-btn
+              color="primary"
+              variant="outlined"
+              size="small"
               prepend-icon="mdi-table-edit"
               class="font-weight-bold px-4"
               @click="openBulkEditDialog"
@@ -455,7 +479,7 @@
             <th class="text-left font-weight-bold">{{ t('common.description') }}</th>
             <th class="text-center font-weight-bold" style="width: 100px;">{{ t('components.colStock') }}</th>
             <th class="text-center font-weight-bold" style="width: 100px;">{{ t('components.colMin') }}</th>
-            <th class="text-left font-weight-bold" style="width: 175px;">{{ t('common.actions') }}</th>
+            <th class="text-left font-weight-bold" style="width: 215px;">{{ t('common.actions') }}</th>
           </tr>
         </thead>
 
@@ -698,6 +722,16 @@
                 variant="text"
                 :title="t('components.cloneComponent')"
                 @click="openCloneComponent(c)"
+              />
+
+              <!-- Print Label -->
+              <v-btn
+                icon="mdi-printer-outline"
+                size="small"
+                color="slate-700"
+                variant="text"
+                :title="t('components.printLabel')"
+                @click="openPrintSingleLabel(c)"
               />
 
               <!-- Delete Component -->
@@ -975,6 +1009,14 @@
                         @click="openCloneComponent(c)"
                       />
                       <v-btn
+                        icon="mdi-printer-outline"
+                        size="x-small"
+                        color="slate-700"
+                        variant="text"
+                        :title="t('components.printLabel')"
+                        @click="openPrintSingleLabel(c)"
+                      />
+                      <v-btn
                         icon="mdi-delete-outline"
                         size="x-small"
                         color="error"
@@ -1083,6 +1125,12 @@
       :title="photoLightbox.title"
     />
 
+    <!-- PRINT THERMAL LABELS DIALOG -->
+    <PrintLabelsDialog
+      v-model="showPrintLabelsDialog"
+      :items="printLabelItems"
+    />
+
     <v-snackbar v-model="snackbar.show" :color="snackbar.color" timeout="3000">
       {{ snackbar.text }}
     </v-snackbar>
@@ -1105,6 +1153,8 @@ import PurchaseConfirmDialog from '../components/PurchaseConfirmDialog.vue';
 import DeleteComponentDialog from '../components/DeleteComponentDialog.vue';
 import ImportComponentsDialog from '../components/ImportComponentsDialog.vue';
 import ImportComponentsPackageDialog from '../components/ImportComponentsPackageDialog.vue';
+import PrintLabelsDialog from '../components/PrintLabelsDialog.vue';
+import { normalizeComponentLabel } from '../services/labelPrinting';
 import { useComponentsStore } from '../stores/components';
 import { usePackageDetailsStore } from '../stores/packageDetails';
 
@@ -1131,6 +1181,8 @@ const selectedComponentIds = ref(new Set());
 const showDeleteDialog = ref(false);
 const showImportDialog = ref(false);
 const showImportPackageDialog = ref(false);
+const showPrintLabelsDialog = ref(false);
+const printLabelItems = ref([]);
 const componentToDelete = ref(null);
 const loading = ref(false);
 
@@ -1222,6 +1274,19 @@ const exportComponents = async () => {
 const selectedComponentsList = computed(() => {
   return components.value.filter(c => selectedComponentIds.value.has(c.ID));
 });
+
+const openPrintSingleLabel = (c) => {
+  if (!c) return;
+  printLabelItems.value = [normalizeComponentLabel(c)];
+  showPrintLabelsDialog.value = true;
+};
+
+const openPrintLabels = () => {
+  const source = selectedCount.value > 0 ? selectedComponentsList.value : components.value;
+  if (!source || source.length === 0) return;
+  printLabelItems.value = source.map(c => normalizeComponentLabel(c));
+  showPrintLabelsDialog.value = true;
+};
 
 const openBulkEditDialog = () => {
   if (selectedCount.value === 0) return;

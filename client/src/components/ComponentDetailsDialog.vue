@@ -905,6 +905,19 @@
             {{ t('components.exportComponents') }}
           </v-btn>
 
+          <!-- Print Label -->
+          <v-btn
+            color="primary"
+            variant="outlined"
+            size="small"
+            prepend-icon="mdi-printer-outline"
+            class="font-weight-medium"
+            @click="openPrintLabel"
+            :title="t('componentDetailsModal.printLabel')"
+          >
+            {{ t('componentDetailsModal.printLabel') }}
+          </v-btn>
+
           <!-- Buy Component -->
           <v-btn
             color="primary"
@@ -984,6 +997,12 @@
       :title="displayComponent.component"
     />
 
+    <!-- PRINT THERMAL LABEL DIALOG -->
+    <PrintLabelsDialog
+      v-model="showPrintLabelsDialog"
+      :items="printLabelItems"
+    />
+
     <v-snackbar v-model="snackbar.show" :color="snackbar.color" timeout="3000">
       {{ snackbar.text }}
     </v-snackbar>
@@ -1005,12 +1024,16 @@ import ConfirmDeliveryDialog from './ConfirmDeliveryDialog.vue';
 import CancelOrderDialog from './CancelOrderDialog.vue';
 import DeleteComponentDialog from './DeleteComponentDialog.vue';
 import CreateComponentDialog from './CreateComponentDialog.vue';
+import PrintLabelsDialog from './PrintLabelsDialog.vue';
+import { normalizeComponentLabel } from '../services/labelPrinting';
 import { formatCurrency, formatDate } from '../utils/formatters';
 import { useCurrencyStore } from '../stores/currency';
 
 const router = useRouter();
 const currencyStore = useCurrencyStore();
 const showPhotoLightbox = ref(false);
+const showPrintLabelsDialog = ref(false);
+const printLabelItems = ref([]);
 const showEditDialog = ref(false);
 const isEditMode = ref(true);
 const isCloneMode = ref(false);
@@ -1046,6 +1069,12 @@ const openCloneDialog = async () => {
   isEditMode.value = false;
   isCloneMode.value = true;
   showEditDialog.value = true;
+};
+
+const openPrintLabel = () => {
+  if (!displayComponent.value) return;
+  printLabelItems.value = [normalizeComponentLabel(displayComponent.value)];
+  showPrintLabelsDialog.value = true;
 };
 
 const handleComponentCreated = async (newComp) => {
