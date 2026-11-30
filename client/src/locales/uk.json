@@ -296,7 +296,16 @@
     "printLabel": "Друк етикетки",
     "printLabels": "Друк етикеток",
     "printSelectedLabels": "Друк етикеток ({count})",
-    "printLabelsTooltip": "Друк термо-етикеток для компонентів"
+    "printLabelsTooltip": "Друк термо-етикеток для компонентів",
+    "filters": "Фільтри",
+    "moreActions": "Більше дій",
+    "selectedActionsHeader": "Обрано ({count})",
+    "catalogActionsHeader": "Каталог",
+    "selectRowsHint": "Оберіть рядки в таблиці",
+    "mountAll": "Всі",
+    "mountTypeLabel": "Монтаж",
+    "specsActiveBadge": "{count} активн.",
+    "clearAllFilters": "Очистити все"
   },
   "shoppingList": {
     "searchPlaceholder": "Фільтрувати позиції списку...",
@@ -1345,6 +1354,8 @@
     "fontSize": "Розмір шрифту",
     "customText": "Довільний текст",
     "customTextPlaceholder": "Введіть статичний текст для друку...",
+    "shortNumber": "Короткий запис числових значень (SI)",
+    "shortNumberHint": "напр. 6,8 kΩ замість 6800 Ω, 100 nF замість 0,1 µF",
     "livePreview": "Попередній перегляд ({width}×{height} мм)",
     "emptyPreview": "Оберіть принаймні один компонент нижче для перегляду етикетки.",
     "printerTip": "Порада: у системному вікні друку оберіть {printer}, папір {width}×{height} мм і поля «Немає» (None).",
@@ -1373,6 +1384,7 @@
       "tpl_2x1_default": "2×1 Назва + Корпус",
       "tpl_1x1_default": "1×1 Лише назва",
       "tpl_1plus2_default": "1+2 Широка зверху + 2 знизу",
+      "tpl_2plus1_default": "2+1 Дві зверху + широка знизу",
       "tpl_2x2_default": "2×2 Компактна сітка"
     },
     "fields": {

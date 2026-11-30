@@ -25,6 +25,7 @@ export const LABEL_LAYOUTS = [
   { id: '1x1', label: '1×1', rows: 1, cols: 1, cellCount: 1 },
   { id: '2x1', label: '2×1', rows: 2, cols: 1, cellCount: 2 },
   { id: '1plus2', label: '1+2', rows: 2, cols: 2, cellCount: 3 },
+  { id: '2plus1', label: '2+1', rows: 2, cols: 2, cellCount: 3 },
   { id: '2x2', label: '2×2', rows: 2, cols: 2, cellCount: 4 }
 ];
 
@@ -40,8 +41,6 @@ export const COMPONENT_LABEL_FIELDS = [
   { id: 'pins', labelKey: 'printLabels.fields.pins' },
   { id: 'packageAndMount', labelKey: 'printLabels.fields.packageAndMount' },
   { id: 'specs', labelKey: 'printLabels.fields.specs' },
-  { id: 'spec_1', labelKey: 'printLabels.fields.spec1' },
-  { id: 'spec_2', labelKey: 'printLabels.fields.spec2' },
   { id: 'qty', labelKey: 'printLabels.fields.qty' },
   { id: 'id', labelKey: 'printLabels.fields.id' },
   { id: 'custom', labelKey: 'printLabels.fields.custom' },
@@ -66,7 +65,8 @@ export function createDefaultCell(index = 0) {
     bold: index === 0,
     mono: field !== 'shortDescription' && field !== 'description',
     align: index === 0 ? 'left' : 'left',
-    customText: ''
+    customText: '',
+    shortNumber: false
   };
 }
 
@@ -87,7 +87,8 @@ export function normalizeTemplateCells(layoutId, existingCells = []) {
         bold: prev.bold !== undefined ? Boolean(prev.bold) : fallback.bold,
         mono: prev.mono !== undefined ? Boolean(prev.mono) : fallback.mono,
         align: ['left', 'center', 'right'].includes(prev.align) ? prev.align : fallback.align,
-        customText: typeof prev.customText === 'string' ? prev.customText : ''
+        customText: typeof prev.customText === 'string' ? prev.customText : '',
+        shortNumber: Boolean(prev.shortNumber)
       });
     } else {
       cells.push(fallback);
@@ -134,6 +135,20 @@ export const DEFAULT_TEMPLATES = [
       { field: 'component', fontSize: 7.5, bold: true, mono: true, align: 'center', customText: '' },
       { field: 'package', fontSize: 5.5, bold: false, mono: true, align: 'left', customText: '' },
       { field: 'marking', fontSize: 5.5, bold: false, mono: true, align: 'right', customText: '' }
+    ]
+  },
+  {
+    id: 'tpl_2plus1_default',
+    name: '2+1 Top 2 + Wide Bottom',
+    nameKey: 'printLabels.builtinTemplates.tpl_2plus1_default',
+    layoutId: '2plus1',
+    showDividers: true,
+    showBorder: false,
+    builtIn: true,
+    cells: [
+      { field: 'component', fontSize: 6.5, bold: true, mono: true, align: 'left', customText: '' },
+      { field: 'package', fontSize: 5.5, bold: false, mono: true, align: 'right', customText: '' },
+      { field: 'shortDescription', fontSize: 5.5, bold: false, mono: false, align: 'center', customText: '' }
     ]
   },
   {
@@ -286,6 +301,7 @@ export function normalizeComponentLabel(comp) {
     marking: comp.marking || '',
     shortDescription: comp.shortDescription || '',
     description: comp.description || '',
+    category_id: comp.category_id ?? comp.categoryId ?? null,
     category: comp.category || '',
     vendorName: comp.vendorName || '',
     isSmd: comp.isSmd,
@@ -300,21 +316,160 @@ export function normalizeComponentLabel(comp) {
   };
 }
 
+const SI_PREFIXES = [
+  { exp: -15, symbol: 'f' },
+  { exp: -12, symbol: 'p' },
+  { exp: -9, symbol: 'n' },
+  { exp: -6, symbol: 'µ' },
+  { exp: -3, symbol: 'm' },
+  { exp: 0, symbol: '' },
+  { exp: 3, symbol: 'k' },
+  { exp: 6, symbol: 'M' },
+  { exp: 9, symbol: 'G' },
+  { exp: 12, symbol: 'T' }
+];
+
+const SI_PREFIX_EXP_MAP = {
+  f: -15,
+  p: -12,
+  n: -9,
+  'µ': -6,
+  'μ': -6,
+  u: -6,
+  m: -3,
+  '': 0,
+  k: 3,
+  K: 3,
+  M: 6,
+  G: 9,
+  T: 12
+};
+
+const SCALABLE_BASE_UNITS = ['Ω', 'Ohm', 'F', 'H', 'V', 'A', 'W', 'Hz', 's', 'S', 'Ом', 'В', 'А', 'Вт', 'Гц'];
+const NO_SPACE_BASE_UNITS = new Set(['Ω', 'Ohm', 'Ом']);
+
+function formatDecimalNumber(num, locale = 'en') {
+  const rounded = Number(num.toPrecision(6));
+  const str = String(rounded);
+  return locale === 'uk' ? str.replace('.', ',') : str;
+}
+
+/**
+ * Formats a numeric value + unit into a compact SI-prefixed representation
+ * (e.g., 6800 Ω -> 6,8 kΩ, 0.1 µF -> 100 nF).
+ */
+export function formatShortNumberValue(rawValue, unit = '', locale = 'en') {
+  if (rawValue === undefined || rawValue === null || rawValue === '') return '';
+  const trimmed = String(rawValue).trim();
+  const unitStr = unit ? String(unit).trim() : '';
+
+  // Only scale pure numeric values
+  if (!/^-?\d+(?:[.,]\d+)?$/.test(trimmed)) {
+    if (unitStr && trimmed.toLowerCase().endsWith(unitStr.toLowerCase())) {
+      return trimmed;
+    }
+    return `${rawValue}${unitStr ? unitStr : ''}`;
+  }
+
+  const num = Number(trimmed.replace(',', '.'));
+  if (!Number.isFinite(num)) {
+    return `${rawValue}${unitStr ? unitStr : ''}`;
+  }
+
+  if (num === 0) {
+    if (!unitStr) return '0';
+    const noSpaceZero = [...NO_SPACE_BASE_UNITS].some(b => unitStr.endsWith(b));
+    return noSpaceZero ? `0${unitStr}` : `0 ${unitStr}`;
+  }
+
+  if (!unitStr) {
+    if (Math.abs(num) >= 1000) {
+      const sign = num < 0 ? -1 : 1;
+      const absNum = Math.abs(num);
+      const target = [...SI_PREFIXES]
+        .reverse()
+        .find(p => p.exp >= 3 && absNum >= Math.pow(10, p.exp) * (1 - 1e-12));
+      if (target) {
+        const scaled = (sign * absNum) / Math.pow(10, target.exp);
+        return `${formatDecimalNumber(scaled, locale)}${target.symbol}`;
+      }
+    }
+    return formatDecimalNumber(num, locale);
+  }
+
+  // Match optional SI prefix + known scalable base unit
+  let matchedPrefixExp = null;
+  let matchedBaseUnit = null;
+  for (const base of SCALABLE_BASE_UNITS) {
+    if (unitStr === base) {
+      matchedPrefixExp = 0;
+      matchedBaseUnit = base;
+      break;
+    }
+    if (unitStr.endsWith(base) && unitStr.length === base.length + 1) {
+      const prefixChar = unitStr.slice(0, 1);
+      if (Object.prototype.hasOwnProperty.call(SI_PREFIX_EXP_MAP, prefixChar)) {
+        matchedPrefixExp = SI_PREFIX_EXP_MAP[prefixChar];
+        matchedBaseUnit = base;
+        break;
+      }
+    }
+  }
+
+  if (matchedBaseUnit === null) {
+    return `${formatDecimalNumber(num, locale)}${unitStr}`;
+  }
+
+  const total = num * Math.pow(10, matchedPrefixExp);
+  const absTotal = Math.abs(total);
+
+  let target = SI_PREFIXES[0];
+  for (let i = SI_PREFIXES.length - 1; i >= 0; i--) {
+    if (absTotal >= Math.pow(10, SI_PREFIXES[i].exp) * (1 - 1e-12)) {
+      target = SI_PREFIXES[i];
+      break;
+    }
+  }
+
+  const scaled = total / Math.pow(10, target.exp);
+  const separator = NO_SPACE_BASE_UNITS.has(matchedBaseUnit) ? '' : ' ';
+  return `${formatDecimalNumber(scaled, locale)}${separator}${target.symbol}${matchedBaseUnit}`;
+}
+
 /**
  * Formats a custom specification entry as value + optional unit.
  */
-export function formatSpecValue(spec) {
+export function formatSpecValue(spec, options = {}) {
   if (!spec || spec.fieldValue === undefined || spec.fieldValue === null || spec.fieldValue === '') {
     return '';
   }
-  return `${spec.fieldValue}${spec.unit ? spec.unit : ''}`;
+  const valStr = String(spec.fieldValue).trim();
+  const unitStr = spec.unit ? String(spec.unit).trim() : '';
+  if (options.shortNumber) {
+    return formatShortNumberValue(valStr, unitStr, options.locale || 'en');
+  }
+  if (unitStr && valStr.toLowerCase().endsWith(unitStr.toLowerCase())) {
+    return valStr;
+  }
+  return `${spec.fieldValue}${unitStr}`;
 }
 
 /**
  * Resolves the text value to render inside a template cell for a component item.
  */
-export function resolveCellValue(item, cell) {
+export function resolveCellValue(item, cell, options = {}) {
   if (!item || !cell || !cell.field || cell.field === 'none') return '';
+
+  const specOptions = {
+    shortNumber: Boolean(cell.shortNumber),
+    locale: options.locale || 'en'
+  };
+
+  if (cell.field.startsWith('cf:')) {
+    const targetFieldId = Number(cell.field.slice(3));
+    const found = (item.customFields || []).find(f => Number(f.fieldId ?? f.id) === targetFieldId);
+    return formatSpecValue(found, specOptions);
+  }
 
   switch (cell.field) {
     case 'component':
@@ -338,13 +493,15 @@ export function resolveCellValue(item, cell) {
     case 'packageAndMount':
       return item.packageAndMount || [item.package, item.mountType].filter(Boolean).join(' ');
     case 'specs':
-      return (item.customFields || []).map(formatSpecValue).filter(Boolean).join(' ');
+      return (item.customFields || []).map(cf => formatSpecValue(cf, specOptions)).filter(Boolean).join(' ');
     case 'spec_1':
-      return formatSpecValue((item.customFields || [])[0]);
+      return formatSpecValue((item.customFields || [])[0], specOptions);
     case 'spec_2':
-      return formatSpecValue((item.customFields || [])[1]);
-    case 'qty':
-      return item.qty !== undefined && item.qty !== null ? String(item.qty) : '0';
+      return formatSpecValue((item.customFields || [])[1], specOptions);
+    case 'qty': {
+      const qtyVal = item.qty !== undefined && item.qty !== null ? item.qty : 0;
+      return cell.shortNumber ? formatShortNumberValue(qtyVal, '', specOptions.locale) : String(qtyVal);
+    }
     case 'id':
       return item.id !== undefined && item.id !== null ? `#${item.id}` : '';
     case 'custom':
@@ -452,7 +609,7 @@ export function getLabelStylesheet(size, printer, forPrint = true) {
 /**
  * Renders HTML for a single thermal component label according to the active template.
  */
-export function renderSingleLabelHtml(item, template, size = LABEL_SIZES[0], printer = PRINTER_PROFILES[0]) {
+export function renderSingleLabelHtml(item, template, size = LABEL_SIZES[0], printer = PRINTER_PROFILES[0], options = {}) {
   const layout = LABEL_LAYOUTS.find(l => l.id === template?.layoutId) || LABEL_LAYOUTS[2];
   const cells = normalizeTemplateCells(layout.id, template?.cells);
   const s = size || LABEL_SIZES[0];
@@ -467,9 +624,15 @@ export function renderSingleLabelHtml(item, template, size = LABEL_SIZES[0], pri
 
   const cellsHtml = cells.map((cell, index) => {
     const isSpanTop = layout.id === '1plus2' && index === 0;
-    const rowIndex = layout.id === '1plus2' ? (index === 0 ? 0 : 1) : Math.floor(index / layout.cols);
-    const colIndex = layout.id === '1plus2' ? (index === 0 ? 0 : index - 1) : (index % layout.cols);
-    const colSpan = isSpanTop ? 2 : 1;
+    const isSpanBottom = layout.id === '2plus1' && index === 2;
+    const isSpanRow = isSpanTop || isSpanBottom;
+    const rowIndex = layout.id === '1plus2'
+      ? (index === 0 ? 0 : 1)
+      : (layout.id === '2plus1' ? (index === 2 ? 1 : 0) : Math.floor(index / layout.cols));
+    const colIndex = layout.id === '1plus2'
+      ? (index === 0 ? 0 : index - 1)
+      : (layout.id === '2plus1' ? (index === 2 ? 0 : index) : (index % layout.cols));
+    const colSpan = isSpanRow ? 2 : 1;
 
     const dividerClasses = [];
     if (template?.showDividers) {
@@ -483,9 +646,9 @@ export function renderSingleLabelHtml(item, template, size = LABEL_SIZES[0], pri
     const fontWeight = cell.bold ? '800' : '500';
     const fontFamily = cell.mono ? "'Courier New', monospace" : "'Arial', 'Roboto', sans-serif";
     const maxLines = Math.max(1, Math.floor(cellHeightMm / (fontSizePt * 0.3528 * 1.12)));
-    const spanStyle = isSpanTop ? 'grid-column: 1 / -1; ' : '';
+    const spanStyle = isSpanRow ? 'grid-column: 1 / -1; ' : '';
 
-    const rawText = resolveCellValue(item, cell);
+    const rawText = resolveCellValue(item, cell, { locale: options.locale || 'en' });
     const safeText = escapeHtml(rawText);
 
     return `
@@ -512,7 +675,7 @@ export function executeBrowserLabelPrint(labels, template, options = {}) {
   for (const item of labels || []) {
     if (!item || !item.selected) continue;
     const copies = Math.max(1, Number(item.copies) || 1);
-    const innerHtml = renderSingleLabelHtml(item, template, size, printer);
+    const innerHtml = renderSingleLabelHtml(item, template, size, printer, { locale: options.locale || 'en' });
     for (let c = 0; c < copies; c++) {
       pagesHtml.push(`<div class="bom-label-page">${innerHtml}</div>`);
     }

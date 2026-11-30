@@ -296,7 +296,16 @@
     "printLabel": "Print Label",
     "printLabels": "Print Labels",
     "printSelectedLabels": "Print Labels ({count})",
-    "printLabelsTooltip": "Print thermal labels for components"
+    "printLabelsTooltip": "Print thermal labels for components",
+    "filters": "Filters",
+    "moreActions": "More actions",
+    "selectedActionsHeader": "Selected ({count})",
+    "catalogActionsHeader": "Catalog",
+    "selectRowsHint": "Select rows in table",
+    "mountAll": "All",
+    "mountTypeLabel": "Mount",
+    "specsActiveBadge": "{count} active",
+    "clearAllFilters": "Clear all"
   },
   "shoppingList": {
     "searchPlaceholder": "Filter shopping list items...",
@@ -1345,6 +1354,8 @@
     "fontSize": "Font Size",
     "customText": "Custom Text",
     "customTextPlaceholder": "Enter static text to print...",
+    "shortNumber": "Short numeric format (SI prefixes)",
+    "shortNumberHint": "e.g. 6.8 kΩ instead of 6800 Ω, 100 nF instead of 0.1 µF",
     "livePreview": "Live Preview ({width}×{height} mm)",
     "emptyPreview": "Select at least one component below to preview the label.",
     "printerTip": "Tip: In the system print dialog, select {printer}, paper size {width}×{height} mm, and set margins to None.",
@@ -1373,6 +1384,7 @@
       "tpl_2x1_default": "2×1 Part + Package",
       "tpl_1x1_default": "1×1 Part Only",
       "tpl_1plus2_default": "1+2 Wide Top + 2 Bottom",
+      "tpl_2plus1_default": "2+1 Top 2 + Wide Bottom",
       "tpl_2x2_default": "2×2 Compact Grid"
     },
     "fields": {

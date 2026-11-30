@@ -194,7 +194,7 @@
                           v-for="n in layout.cellCount"
                           :key="n"
                           class="layout-mini-cell"
-                          :style="layout.id === '1plus2' && n === 1 ? { gridColumn: '1 / -1' } : undefined"
+                          :style="(layout.id === '1plus2' && n === 1) || (layout.id === '2plus1' && n === 3) ? { gridColumn: '1 / -1' } : undefined"
                         />
                       </span>
                       {{ layout.label }}
@@ -237,7 +237,7 @@
                   type="button"
                   class="cell-map-item rounded border pa-2 text-left"
                   :class="selectedCellIndex === idx ? 'border-primary bg-blue-50 cell-map-item--active' : 'border-slate-200 bg-white'"
-                  :style="workingTemplate.layoutId === '1plus2' && idx === 0 ? { gridColumn: '1 / -1' } : undefined"
+                  :style="(workingTemplate.layoutId === '1plus2' && idx === 0) || (workingTemplate.layoutId === '2plus1' && idx === 2) ? { gridColumn: '1 / -1' } : undefined"
                   @click="selectedCellIndex = idx"
                 >
                   <div class="d-flex align-center justify-space-between gap-1 mb-1">
@@ -328,6 +328,16 @@
                       bg-color="white"
                       hide-details
                       clearable
+                    />
+                  </v-col>
+                  <v-col v-if="showShortNumberOption" cols="12" class="mt-1">
+                    <v-checkbox
+                      v-model="activeCell.shortNumber"
+                      :label="t('printLabels.shortNumber')"
+                      :hint="t('printLabels.shortNumberHint')"
+                      persistent-hint
+                      color="primary"
+                      density="compact"
                     />
                   </v-col>
                 </v-row>
@@ -510,6 +520,7 @@
 <script setup>
 import { ref, reactive, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import api from '../services/api';
 import {
   PRINTER_PROFILES,
   LABEL_SIZES,
@@ -528,7 +539,7 @@ import {
   executeBrowserLabelPrint
 } from '../services/labelPrinting';
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 
 const props = defineProps({
   modelValue: {
@@ -576,6 +587,19 @@ const printing = ref(false);
 const showSaveAsNewBar = ref(false);
 const newTemplateName = ref('');
 const snackbar = ref({ show: false, text: '', color: 'success' });
+const categories = ref([]);
+const categoriesLoaded = ref(false);
+
+async function ensureCategoriesLoaded() {
+  if (categoriesLoaded.value) return;
+  try {
+    const data = await api.getCategories();
+    categories.value = Array.isArray(data) ? data : [];
+    categoriesLoaded.value = true;
+  } catch {
+    // Non-fatal: fallback to customFields present on items
+  }
+}
 
 function notify(text, color = 'success') {
   snackbar.value = { show: true, text, color };
@@ -601,11 +625,104 @@ const templateSelectItems = computed(() => {
   }));
 });
 
+const allCustomFieldsMap = computed(() => {
+  const map = new Map();
+  for (const cat of categories.value) {
+    for (const f of cat.customFields || []) {
+      const fId = Number(f.id);
+      if (!Number.isFinite(fId)) continue;
+      map.set(fId, {
+        id: fId,
+        fieldName: f.fieldName,
+        fieldLabel: f.fieldLabel || f.fieldName,
+        fieldType: f.fieldType || 'text',
+        unit: f.unit || '',
+        categoryId: Number(cat.ID),
+        categoryName: cat.category || ''
+      });
+    }
+  }
+  for (const item of localItems.value) {
+    for (const f of item.customFields || []) {
+      const fId = Number(f.fieldId ?? f.id);
+      if (!Number.isFinite(fId) || map.has(fId)) continue;
+      map.set(fId, {
+        id: fId,
+        fieldName: f.fieldName,
+        fieldLabel: f.fieldLabel || f.fieldName || `#${fId}`,
+        fieldType: f.fieldType || 'text',
+        unit: f.unit || '',
+        categoryId: item.category_id ? Number(item.category_id) : null,
+        categoryName: item.category || ''
+      });
+    }
+  }
+  return map;
+});
+
+const activeCategoryIds = computed(() => {
+  const ids = new Set();
+  for (const item of localItems.value) {
+    if (item.category_id !== null && item.category_id !== undefined && item.category_id !== '') {
+      ids.add(Number(item.category_id));
+    }
+  }
+  return ids;
+});
+
+const customFieldSelectItems = computed(() => {
+  const referencedIds = new Set(
+    (workingTemplate.value?.cells || [])
+      .map(c => c.field)
+      .filter(f => typeof f === 'string' && f.startsWith('cf:'))
+      .map(f => Number(f.slice(3)))
+      .filter(Number.isFinite)
+  );
+  const itemFieldIds = new Set();
+  for (const item of localItems.value) {
+    for (const f of item.customFields || []) {
+      const fId = Number(f.fieldId ?? f.id);
+      if (Number.isFinite(fId)) itemFieldIds.add(fId);
+    }
+  }
+
+  const hasActiveCats = activeCategoryIds.value.size > 0;
+  const multipleCats = activeCategoryIds.value.size > 1 || (!hasActiveCats && categories.value.length > 1);
+  const result = [];
+
+  for (const cf of allCustomFieldsMap.value.values()) {
+    const inActiveCat = !hasActiveCats || (cf.categoryId !== null && activeCategoryIds.value.has(cf.categoryId));
+    if (!inActiveCat && !itemFieldIds.has(cf.id) && !referencedIds.has(cf.id)) {
+      continue;
+    }
+    const baseLabel = cf.unit ? `${cf.fieldLabel} (${cf.unit})` : cf.fieldLabel;
+    const title = multipleCats && cf.categoryName ? `${baseLabel} — ${cf.categoryName}` : baseLabel;
+    result.push({
+      id: `cf:${cf.id}`,
+      title
+    });
+  }
+
+  return result;
+});
+
 const fieldSelectItems = computed(() => {
-  return COMPONENT_LABEL_FIELDS.map(f => ({
-    id: f.id,
-    title: t(f.labelKey)
-  }));
+  const items = [];
+  for (const f of COMPONENT_LABEL_FIELDS) {
+    items.push({ id: f.id, title: t(f.labelKey) });
+    if (f.id === 'specs') {
+      items.push(...customFieldSelectItems.value);
+    }
+  }
+  // Preserve legacy spec_1 / spec_2 in dropdown only if currently used by a cell in the active template
+  const usedFields = new Set((workingTemplate.value?.cells || []).map(c => c.field));
+  if (usedFields.has('spec_1')) {
+    items.push({ id: 'spec_1', title: getFieldLabel('spec_1') });
+  }
+  if (usedFields.has('spec_2')) {
+    items.push({ id: 'spec_2', title: getFieldLabel('spec_2') });
+  }
+  return items;
 });
 
 const isTemplateDirty = computed(() => {
@@ -634,6 +751,12 @@ const activeLayout = computed(() => {
 const activeCell = computed(() => {
   const cells = workingTemplate.value?.cells || [];
   return cells[selectedCellIndex.value] || cells[0] || null;
+});
+
+const showShortNumberOption = computed(() => {
+  const field = activeCell.value?.field;
+  if (!field) return false;
+  return field.startsWith('cf:') || ['specs', 'spec_1', 'spec_2', 'qty'].includes(field);
 });
 
 const selectedItems = computed(() => {
@@ -683,9 +806,19 @@ const previewHtml = computed(() => {
   const item = currentPreviewItem.value;
   if (!item) return '';
   const css = getLabelStylesheet(activeSize.value, activePrinter.value, false);
-  const body = renderSingleLabelHtml(item, workingTemplate.value, activeSize.value, activePrinter.value);
+  const body = renderSingleLabelHtml(item, workingTemplate.value, activeSize.value, activePrinter.value, { locale: locale.value });
   return `<style>${css}</style><div class="bom-label-page" style="page-break-after:auto;">${body}</div>`;
 });
+
+watch(
+  () => props.modelValue,
+  (isOpen) => {
+    if (isOpen) {
+      ensureCategoriesLoaded();
+    }
+  },
+  { immediate: true }
+);
 
 watch(
   () => props.items,
@@ -749,6 +882,21 @@ function onLayoutChange(newLayoutId) {
 }
 
 function getFieldLabel(fieldId) {
+  if (typeof fieldId === 'string' && fieldId.startsWith('cf:')) {
+    const fId = Number(fieldId.slice(3));
+    const cf = allCustomFieldsMap.value.get(fId);
+    if (cf) {
+      return cf.unit ? `${cf.fieldLabel} (${cf.unit})` : cf.fieldLabel;
+    }
+    return fieldId;
+  }
+  if (fieldId === 'spec_1' || fieldId === 'spec_2') {
+    const idx = fieldId === 'spec_1' ? 0 : 1;
+    const spec = currentPreviewItem.value?.customFields?.[idx];
+    if (spec?.fieldLabel) {
+      return spec.unit ? `${spec.fieldLabel} (${spec.unit})` : spec.fieldLabel;
+    }
+  }
   const found = COMPONENT_LABEL_FIELDS.find(f => f.id === fieldId);
   return found ? t(found.labelKey) : fieldId;
 }
@@ -762,6 +910,14 @@ function getCellPositionLabel(idx) {
       'printLabels.posTop',
       'printLabels.posBottomLeft',
       'printLabels.posBottomRight'
+    ];
+    return t(keys[idx] || 'printLabels.posCell', { n: idx + 1 });
+  }
+  if (layoutId === '2plus1') {
+    const keys = [
+      'printLabels.posTopLeft',
+      'printLabels.posTopRight',
+      'printLabels.posBottom'
     ];
     return t(keys[idx] || 'printLabels.posCell', { n: idx + 1 });
   }
@@ -860,7 +1016,8 @@ function handlePrint() {
   try {
     executeBrowserLabelPrint(localItems.value, workingTemplate.value, {
       printerId: prefs.printerId,
-      sizeId: prefs.sizeId
+      sizeId: prefs.sizeId,
+      locale: locale.value
     });
   } finally {
     printing.value = false;

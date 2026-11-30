@@ -1,507 +1,52 @@
 <template>
   <div class="components-view">
     <v-card elevation="1" class="rounded-0 border overflow-hidden">
-      <!-- Search & Filters -->
-      <div class="pa-4 bg-surface border-b">
-        <!-- Row 1: Search, Categories (multi-choice), Packages (multi-choice) -->
-        <v-row dense class="mb-1">
-          <v-col cols="12" md="4">
-            <v-text-field
-              v-model="search"
-              prepend-inner-icon="mdi-magnify"
-              :placeholder="t('components.searchPlaceholder')"
-              density="compact"
-              variant="outlined"
-              hide-details
-              clearable
-              rounded="lg"
-              @update:model-value="debounceFetch"
-            />
-          </v-col>
-
-          <v-col cols="12" sm="6" md="4">
-            <CategorySelect
-              v-model="selectedCategories"
-              :categories="categories"
-              multiple
-              :label="t('common.category')"
-              :placeholder="t('components.allCategories')"
-              density="compact"
-              variant="outlined"
-              hide-details
-              clearable
-              rounded="lg"
-              @update:model-value="onFilterChange"
-            />
-          </v-col>
-
-          <v-col cols="12" sm="6" md="4">
-            <div class="d-flex align-center" style="gap: 12px;">
-              <v-autocomplete
-                v-model="selectedPackages"
-                :items="filteredPackagesList"
-                item-title="package"
-                item-value="ID"
-                :label="t('common.package')"
-                :placeholder="t('components.allPackages')"
-                density="compact"
-                variant="outlined"
-                hide-details
-                clearable
-                multiple
-                chips
-                closable-chips
-                rounded="lg"
-                class="flex-grow-1"
-                @update:model-value="onFilterChange"
-              >
-                <template #item="{ props, item }">
-                  <v-list-item v-bind="props" :title="item.raw.package">
-                    <template #append>
-                      <v-chip
-                        size="x-small"
-                        :color="item.raw.isSmd === 1 ? 'teal-darken-1' : (item.raw.isSmd === 2 ? 'blue-grey-darken-1' : 'indigo-darken-1')"
-                        variant="flat"
-                        class="ms-2 font-weight-bold"
-                      >
-                        {{ item.raw.isSmd === 1 ? 'SMD' : (item.raw.isSmd === 2 ? 'MECH' : 'THT') }}
-                      </v-chip>
-                    </template>
-                  </v-list-item>
-                </template>
-              </v-autocomplete>
-
-              <v-btn-toggle
-                v-model="packageMountType"
-                mandatory
-                density="compact"
-                variant="outlined"
-                rounded="lg"
-                color="primary"
-                class="flex-shrink-0"
-                style="height: 40px;"
-                @update:model-value="onMountTypeChange"
-              >
-                <v-btn value="all" size="small" class="px-2 text-caption">All</v-btn>
-                <v-btn value="smd" size="small" class="px-2 text-caption">SMD</v-btn>
-                <v-btn value="tht" size="small" class="px-2 text-caption">THT</v-btn>
-                <v-btn value="mech" size="small" class="px-2 text-caption">MECH</v-btn>
-              </v-btn-toggle>
-            </div>
-          </v-col>
-        </v-row>
-
-        <!-- Row 2: Project, Stock Status, Pin Range, and Filter Summary/Reset -->
-        <v-row dense align="center" class="mt-1">
-          <v-col cols="12" sm="6" md="3">
-            <v-autocomplete
-              v-model="selectedProject"
-              :items="projects"
-              item-title="projectName"
-              item-value="id"
-              :label="t('nav.projects')"
-              :placeholder="t('common.all')"
-              density="compact"
-              variant="outlined"
-              hide-details
-              clearable
-              rounded="lg"
-              @update:model-value="onFilterChange"
-            />
-          </v-col>
-
-          <v-col cols="12" sm="6" md="3">
-            <v-select
-              v-model="stockStatus"
-              :items="stockStatusOptions"
-              item-title="title"
-              item-value="value"
-              :label="t('components.stockFilter')"
-              :placeholder="t('common.all')"
-              density="compact"
-              variant="outlined"
-              hide-details
-              clearable
-              rounded="lg"
-              @update:model-value="onFilterChange"
-            >
-              <template #selection="{ item }">
-                <div class="d-flex align-center gap-1" v-if="item?.raw">
-                  <v-icon size="14" :color="item.raw.color" class="me-1">{{ item.raw.icon }}</v-icon>
-                  <span class="text-body-2">{{ item.raw.title }}</span>
-                </div>
-              </template>
-              <template #item="{ props, item }">
-                <v-list-item v-bind="props" :title="item.raw.title">
-                  <template #prepend>
-                    <v-icon size="16" :color="item.raw.color" class="me-2">{{ item.raw.icon }}</v-icon>
-                  </template>
-                </v-list-item>
-              </template>
-            </v-select>
-          </v-col>
-
-          <v-col cols="12" sm="6" md="2">
-            <div class="d-flex align-center gap-1">
-              <v-text-field
-                v-model.number="minPins"
-                label="Min Pins"
-                type="number"
-                min="0"
-                density="compact"
-                variant="outlined"
-                hide-details
-                clearable
-                rounded="lg"
-                @update:model-value="debounceFetch"
-              />
-              <span class="text-caption text-disabled font-weight-bold px-1">—</span>
-              <v-text-field
-                v-model.number="maxPins"
-                label="Max Pins"
-                type="number"
-                min="0"
-                density="compact"
-                variant="outlined"
-                hide-details
-                clearable
-                rounded="lg"
-                @update:model-value="debounceFetch"
-              />
-            </div>
-          </v-col>
-
-          <v-col cols="12" sm="6" md="4" class="d-flex align-center justify-end gap-2 flex-wrap">
-            <v-chip
-              v-if="activeFilterCount > 0"
-              color="primary"
-              variant="tonal"
-              size="small"
-              class="font-weight-medium"
-            >
-              {{ activeFilterCount }} active {{ activeFilterCount === 1 ? 'filter' : 'filters' }}
-            </v-chip>
-
-            <v-btn
-              v-if="activeFilterCount > 0"
-              size="small"
-              variant="text"
-              color="error"
-              prepend-icon="mdi-filter-off-outline"
-              @click="resetFilters"
-            >
-              {{ t('common.reset') }}
-            </v-btn>
-
-            <!-- Template Switcher & Actions Mode Toggle (Table mode) -->
-            <template v-if="viewMode === 'table'">
-              <div class="d-flex align-center gap-1">
-                <v-select
-                  v-model="selectedTemplateId"
-                  :items="templateSelectItems"
-                  item-title="title"
-                  item-value="value"
-                  :label="t('componentsTable.templateLabel')"
-                  density="compact"
-                  variant="outlined"
-                  bg-color="white"
-                  hide-details
-                  rounded="lg"
-                  style="min-width: 170px; max-width: 220px;"
-                  @update:model-value="onManualTemplateChange"
-                />
-                <v-btn
-                  icon="mdi-table-cog"
-                  size="small"
-                  variant="outlined"
-                  color="slate-700"
-                  :title="t('componentsTable.manageTemplates')"
-                  @click="goToTableTemplatesSettings"
-                />
-              </div>
-
-              <v-btn-toggle
-                v-model="actionsMode"
-                mandatory
-                density="compact"
-                variant="outlined"
-                color="primary"
-                rounded="lg"
-                class="bg-white"
-              >
-                <v-btn value="inline" size="small" :title="t('componentsTable.actionsInlineTooltip')">
-                  <v-icon size="16">mdi-view-sequential-outline</v-icon>
-                </v-btn>
-                <v-btn value="compact" size="small" :title="t('componentsTable.actionsCompactTooltip')">
-                  <v-icon size="16">mdi-dots-vertical-circle-outline</v-icon>
-                </v-btn>
-              </v-btn-toggle>
-            </template>
-
-            <!-- View Mode Toggle: Table or Gallery -->
-            <v-btn-toggle
-              v-model="viewMode"
-              mandatory
-              density="compact"
-              variant="outlined"
-              color="primary"
-              rounded="lg"
-              class="bg-white"
-            >
-              <v-btn value="table" size="small" :title="t('components.tableView')">
-                <v-icon size="16">mdi-table</v-icon>
-              </v-btn>
-              <v-btn value="gallery" size="small" :title="t('components.galleryView')">
-                <v-icon size="16">mdi-view-grid</v-icon>
-              </v-btn>
-            </v-btn-toggle>
-
-            <v-btn
-              icon="mdi-refresh"
-              size="small"
-              variant="outlined"
-              :loading="loading"
-              @click="fetchComponents"
-              :title="t('components.refreshTooltip')"
-            />
-
-            <v-btn
-              variant="outlined"
-              color="secondary"
-              size="small"
-              prepend-icon="mdi-import"
-              class="font-weight-bold"
-              @click="showImportPackageDialog = true"
-              :title="t('components.importPackageTooltip')"
-            >
-              {{ t('components.importPackage') }}
-            </v-btn>
-
-            <v-btn
-              variant="outlined"
-              color="primary"
-              size="small"
-              prepend-icon="mdi-file-delimited-outline"
-              class="font-weight-bold"
-              @click="showImportDialog = true"
-              :title="t('components.importCsvTooltip')"
-            >
-              {{ t('components.importCsv') }}
-            </v-btn>
-
-            <v-btn
-              variant="outlined"
-              color="primary"
-              size="small"
-              prepend-icon="mdi-printer-outline"
-              class="font-weight-bold"
-              :disabled="components.length === 0"
-              @click="openPrintLabels"
-              :title="t('components.printLabelsTooltip')"
-            >
-              {{ t('components.printLabels') }}
-            </v-btn>
-
-            <v-btn
-              v-if="selectedCount > 0"
-              color="primary"
-              variant="tonal"
-              size="small"
-              prepend-icon="mdi-table-edit"
-              class="font-weight-bold"
-              @click="openBulkEditDialog"
-            >
-              {{ t('components.bulkEdit') }} ({{ selectedCount }})
-            </v-btn>
-
-            <v-btn
-              color="primary"
-              variant="flat"
-              size="small"
-              prepend-icon="mdi-plus"
-              class="font-weight-bold"
-              @click="openCreateComponent"
-            >
-              {{ t('components.newComponent') }}
-            </v-btn>
-          </v-col>
-        </v-row>
-
-        <!-- Row 3: Category Specifications / Attributes Dynamic Filter (When category with custom fields is selected) -->
-        <v-expand-transition>
-          <div v-if="activeCategoryFields.length > 0" class="mt-3">
-            <div class="bg-slate-50 border border-slate-200 rounded-lg pa-3">
-              <!-- Specs Filter Header Bar -->
-              <div class="d-flex align-center justify-space-between flex-wrap gap-2 mb-2.5 pb-2 border-b border-slate-200">
-                <div class="d-flex align-center gap-2">
-                  <div class="rounded-md bg-blue-50 text-primary pa-1 d-flex align-center justify-center border border-blue-100">
-                    <v-icon size="16" color="primary">mdi-tune-vertical</v-icon>
-                  </div>
-                  <span class="text-caption font-weight-bold text-slate-800 text-uppercase tracking-wider">
-                    {{ t('components.advancedSpecsFilter') }}
-                  </span>
-                  <v-chip size="x-small" color="primary" variant="tonal" class="font-weight-bold">
-                    {{ activeCategoryName }}
-                  </v-chip>
-                  <v-chip v-if="activeSpecFilterCount > 0" size="x-small" color="primary" variant="flat" class="font-weight-bold">
-                    {{ activeSpecFilterCount }} {{ activeSpecFilterCount === 1 ? 'active' : 'active' }}
-                  </v-chip>
-                </div>
-
-                <v-btn
-                  v-if="hasActiveSpecFilters"
-                  size="x-small"
-                  variant="text"
-                  color="error"
-                  prepend-icon="mdi-filter-off-outline"
-                  class="text-none font-weight-bold"
-                  @click="resetSpecFilters"
-                >
-                  {{ t('common.reset') }}
-                </v-btn>
-              </div>
-
-              <!-- Specs Filter Controls Grid -->
-              <v-row dense align="center">
-                <v-col
-                  v-for="field in activeCategoryFields"
-                  :key="field.id"
-                  cols="12"
-                  sm="6"
-                  md="4"
-                  lg="3"
-                >
-                  <!-- Number Range / Min-Max Filter -->
-                  <div v-if="field.fieldType === 'number'" class="d-flex align-center gap-1">
-                    <v-text-field
-                      v-model="customFilters[field.id].min"
-                      :label="`${field.fieldLabel} (${t('components.specMin')})`"
-                      :suffix="field.unit || undefined"
-                      type="number"
-                      step="any"
-                      density="compact"
-                      variant="outlined"
-                      bg-color="white"
-                      hide-details
-                      clearable
-                      rounded="lg"
-                      class="font-mono"
-                      @update:model-value="debounceFetch"
-                    />
-                    <span class="text-caption text-disabled font-weight-bold px-0-5">—</span>
-                    <v-text-field
-                      v-model="customFilters[field.id].max"
-                      :label="`${field.fieldLabel} (${t('components.specMax')})`"
-                      :suffix="field.unit || undefined"
-                      type="number"
-                      step="any"
-                      density="compact"
-                      variant="outlined"
-                      bg-color="white"
-                      hide-details
-                      clearable
-                      rounded="lg"
-                      class="font-mono"
-                      @update:model-value="debounceFetch"
-                    />
-                  </div>
-
-                  <!-- Select Filter -->
-                  <v-select
-                    v-else-if="field.fieldType === 'select'"
-                    v-model="customFilters[field.id].value"
-                    :items="parseFieldOptions(field.options)"
-                    :label="field.fieldLabel"
-                    :suffix="field.unit || undefined"
-                    density="compact"
-                    variant="outlined"
-                    bg-color="white"
-                    hide-details
-                    clearable
-                    rounded="lg"
-                    @update:model-value="onFilterChange"
-                  />
-
-                  <!-- Text Filter -->
-                  <v-text-field
-                    v-else
-                    v-model="customFilters[field.id].value"
-                    :label="field.fieldLabel"
-                    :suffix="field.unit || undefined"
-                    density="compact"
-                    variant="outlined"
-                    bg-color="white"
-                    hide-details
-                    clearable
-                    rounded="lg"
-                    @update:model-value="debounceFetch"
-                  />
-                </v-col>
-              </v-row>
-            </div>
-          </div>
-        </v-expand-transition>
-      </div>
-
-      <v-divider />
-
-      <!-- Bulk Selection Bar -->
-      <v-slide-y-transition>
-        <div v-if="selectedCount > 0" class="bg-blue-50 border-b px-5 py-3 d-flex align-center justify-space-between flex-wrap gap-3" style="min-height: 54px;">
-          <div class="d-flex align-center gap-3">
-            <v-chip color="primary" variant="flat" size="small" class="font-weight-bold px-3">
-              {{ t('components.selectedCount', { count: selectedCount }) }}
-            </v-chip>
-            <span class="text-body-2 text-slate-800 font-weight-medium">
-              {{ t('components.bulkActionsPrompt') }}
-            </span>
-          </div>
-          <div class="d-flex align-center gap-2">
-            <v-btn
-              color="primary"
-              variant="flat"
-              size="small"
-              prepend-icon="mdi-export"
-              class="font-weight-bold px-3"
-              :loading="exporting"
-              @click="exportComponents"
-              :title="t('components.exportSelected', { count: selectedCount })"
-            >
-              {{ t('components.exportSelected', { count: selectedCount }) }}
-            </v-btn>
-            <v-btn
-              color="primary"
-              variant="outlined"
-              size="small"
-              prepend-icon="mdi-printer-outline"
-              class="font-weight-bold px-3"
-              @click="openPrintLabels"
-              :title="t('components.printLabelsTooltip')"
-            >
-              {{ t('components.printSelectedLabels', { count: selectedCount }) }}
-            </v-btn>
-            <v-btn
-              color="primary"
-              variant="outlined"
-              size="small"
-              prepend-icon="mdi-table-edit"
-              class="font-weight-bold px-4"
-              @click="openBulkEditDialog"
-            >
-              {{ t('components.bulkEdit') }}
-            </v-btn>
-            <v-btn
-              size="small"
-              variant="outlined"
-              color="slate-600"
-              class="font-weight-medium"
-              @click="clearSelection"
-            >
-              {{ t('components.deselectAll') }}
-            </v-btn>
-          </div>
-        </div>
-      </v-slide-y-transition>
+      <!-- Catalog Toolbar & Filters -->
+      <ComponentsCatalogHeader
+        v-model:search="search"
+        v-model:selected-categories="selectedCategories"
+        v-model:selected-packages="selectedPackages"
+        v-model:package-mount-type="packageMountType"
+        v-model:selected-project="selectedProject"
+        v-model:stock-status="stockStatus"
+        v-model:min-pins="minPins"
+        v-model:max-pins="maxPins"
+        v-model:view-mode="viewMode"
+        v-model:selected-template-id="selectedTemplateId"
+        v-model:actions-mode="actionsMode"
+        :custom-filters="customFilters"
+        :active-category-fields="activeCategoryFields"
+        :active-category-name="activeCategoryName"
+        :has-active-spec-filters="hasActiveSpecFilters"
+        :active-spec-filter-count="activeSpecFilterCount"
+        :active-filter-count="activeFilterCount"
+        :categories="categories"
+        :filtered-packages="filteredPackagesList"
+        :all-packages="packages"
+        :projects="projects"
+        :stock-status-options="stockStatusOptions"
+        :template-select-items="templateSelectItems"
+        :loading="loading"
+        :exporting="exporting"
+        :selected-count="selectedCount"
+        :components-count="components.length"
+        @update-custom-filter="handleUpdateCustomFilter"
+        @debounce-fetch="debounceFetch"
+        @filter-change="onFilterChange"
+        @mount-type-change="onMountTypeChange"
+        @reset-filters="resetFilters"
+        @reset-spec-filters="resetSpecFilters"
+        @manual-template-change="onManualTemplateChange"
+        @manage-templates="goToTableTemplatesSettings"
+        @refresh="fetchComponents"
+        @import-package="showImportPackageDialog = true"
+        @import-csv="showImportDialog = true"
+        @export="exportComponents"
+        @print-labels="openPrintLabels"
+        @bulk-edit="openBulkEditDialog"
+        @clear-selection="clearSelection"
+        @create-component="openCreateComponent"
+      />
 
       <!-- Components Table -->
       <div v-if="viewMode === 'table'" ref="componentsTableWrapperRef">
@@ -1139,7 +684,7 @@ const { t } = useI18n();
 import MediaImage from '../components/MediaImage.vue';
 import MediaLightboxDialog from '../components/MediaLightboxDialog.vue';
 import PackageLink from '../components/PackageLink.vue';
-import CategorySelect from '../components/CategorySelect.vue';
+import ComponentsCatalogHeader from '../components/ComponentsCatalogHeader.vue';
 import ComponentTableCell from '../components/ComponentTableCell.vue';
 import { STANDARD_COLUMNS_MAP, getBuiltInDefaultTemplate } from '../utils/componentTableColumns';
 import CreateComponentDialog from '../components/CreateComponentDialog.vue';
@@ -1320,9 +865,11 @@ const maxPins = ref(null);
 const customFilters = ref({});
 const activeCategoryFields = ref([]);
 
-const parseFieldOptions = (optionsStr) => {
-  if (!optionsStr) return [];
-  return String(optionsStr).split(',').map(s => s.trim()).filter(Boolean);
+const handleUpdateCustomFilter = ({ fieldId, key, value }) => {
+  if (!customFilters.value[fieldId]) {
+    customFilters.value[fieldId] = { min: '', max: '', value: '' };
+  }
+  customFilters.value[fieldId][key] = value ?? '';
 };
 
 const activeCategoryName = computed(() => {
