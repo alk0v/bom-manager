@@ -1,8 +1,28 @@
 export const releasesEn = [
   {
+    version: '0.4.1',
+    date: '2026-11-30',
+    isCurrent: true,
+    summary: 'Version 0.4.1 fixes issues when opening and editing category-specific custom parameters and package associations in the Categories Dictionary.',
+    features: [
+      {
+        icon: 'mdi-package-variant-closed-check',
+        color: 'primary',
+        title: 'Category Package Loading Fix',
+        description: 'Added the missing category packages endpoint so opening a category editor loads associated packages and custom fields cleanly without 404 errors.'
+      },
+      {
+        icon: 'mdi-tune-variant',
+        color: 'teal',
+        title: 'Custom Parameter Options Editing Fix',
+        description: 'Normalized select-type custom field options between array and comma-separated string formats when opening and saving in the field editor, preventing save errors.'
+      }
+    ]
+  },
+  {
     version: '0.4.0',
     date: '2026-11-29',
-    isCurrent: true,
+    isCurrent: false,
     summary: 'Version 0.4.0 introduces thermal label printing for electronic components targeting Zebra QLn220 (24×14 mm), complete with a live preview, batch print queue, and a visual cell-based template editor.',
     features: [
       {

@@ -1,5 +1,16 @@
 # Release Notes - BOM Manager
 
+## Version 0.4.1 (November 2026) - Category Custom Parameter & Package Loading Fixes
+
+### Summary
+Version 0.4.1 resolves issues when opening and editing category-specific custom parameters and package associations in the Categories Dictionary.
+
+### Bug Fixes
+- 🔧 **Category Package Loading**: Fixed a 404 error when fetching a category's associated packages while opening the category editor, ensuring category details load reliably.
+- 📝 **Custom Parameter Options Editing**: Fixed a runtime error when saving a category custom parameter whose select options were loaded as a list, properly normalizing options between array and comma-separated text formats.
+
+---
+
 ## Version 0.3.5 (November 2026) - Package Footprint ZIP Export/Import, Gallery Mode & Table Sorting
 
 ### Summary

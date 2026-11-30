@@ -387,6 +387,21 @@ router.put('/categories/:id', async (req, res) => {
   }
 });
 
+// GET /api/categories/:id/packages - get package mappings for category
+router.get('/categories/:id/packages', async (req, res) => {
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) {
+    return res.status(400).json({ error: 'Invalid category ID' });
+  }
+  try {
+    const [rows] = await pool.query('SELECT packageId FROM t_category_packages WHERE categoryId = ?', [id]);
+    res.json({ categoryId: id, packageIds: rows.map(r => r.packageId) });
+  } catch (error) {
+    console.error('Error fetching category packages:', error);
+    res.status(500).json({ error: 'Failed to fetch category packages', details: error.message });
+  }
+});
+
 // PUT /api/categories/:id/packages - update package mappings for category
 router.put('/categories/:id/packages', async (req, res) => {
   const id = parseInt(req.params.id, 10);

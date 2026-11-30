@@ -896,7 +896,7 @@ const openFieldEditor = (field = null, idx = -1) => {
       fieldLabel: field.fieldLabel || '',
       fieldType: field.fieldType || 'number',
       unit: field.unit || '',
-      options: field.options || '',
+      options: Array.isArray(field.options) ? field.options.join(', ') : (field.options || ''),
       sortOrder: field.sortOrder || 0
     };
   } else {
@@ -1010,12 +1010,16 @@ const saveFieldEditor = () => {
     name = label.toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^_+|_+$/g, '');
   }
 
+  const rawOptions = Array.isArray(fieldForm.value.options)
+    ? fieldForm.value.options.join(', ')
+    : (fieldForm.value.options ?? '');
+
   const payload = {
     ...fieldForm.value,
     fieldLabel: label,
     fieldName: name,
     unit: (fieldForm.value.unit || '').trim() || null,
-    options: (fieldForm.value.options || '').trim() || null
+    options: String(rawOptions).trim() || null
   };
 
   if (editingFieldIdx.value >= 0) {
