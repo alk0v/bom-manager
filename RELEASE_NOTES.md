@@ -1,5 +1,16 @@
 # Release Notes - BOM Manager
 
+## Version 0.4.2 (December 2026) - Custom Label Sizes & Simplified Printing
+
+### Summary
+Version 0.4.2 streamlines the Print Component Labels workflow by removing the redundant printer profile selector and adding support for custom label sizes.
+
+### What's New
+- 📐 **Custom Label Sizes**: Create and delete custom label dimensions (width and height in mm, with an optional name) directly in the Print Component Labels dialog, persisted in `localStorage`.
+- 🖨️ **Native Driver Printing**: Removed the redundant Printer Profile dropdown and hardcoded printer-specific DPI/name references so printing works cleanly with any native OS printer driver.
+
+---
+
 ## Version 0.4.1 (November 2026) - Category Custom Parameter & Package Loading Fixes
 
 ### Summary

@@ -19,40 +19,107 @@
         <v-row>
           <!-- Left Column: Printer, Media & Template Editor -->
           <v-col cols="12" md="7">
-            <!-- Printer & Media Row -->
+            <!-- Label Size Row -->
             <div class="text-caption font-weight-bold text-uppercase text-slate-500 mb-2">
-              {{ t('printLabels.printerAndMedia') }}
+              {{ t('printLabels.labelSizeSection') }}
             </div>
-            <v-row dense class="mb-3">
-              <v-col cols="12" sm="7">
-                <v-select
-                  v-model="prefs.printerId"
-                  :items="PRINTER_PROFILES"
-                  item-title="name"
-                  item-value="id"
-                  :label="t('printLabels.printerProfile')"
-                  prepend-inner-icon="mdi-printer-outline"
+            <div class="d-flex align-center gap-2 mb-3">
+              <v-select
+                v-model="prefs.sizeId"
+                :items="labelSizes"
+                item-title="name"
+                item-value="id"
+                :label="t('printLabels.labelSize')"
+                prepend-inner-icon="mdi-aspect-ratio"
+                density="compact"
+                variant="outlined"
+                bg-color="white"
+                hide-details
+                class="flex-grow-1"
+              />
+              <v-btn
+                size="small"
+                color="primary"
+                variant="tonal"
+                icon="mdi-plus"
+                :title="t('printLabels.addSize')"
+                @click="openAddSizeBar"
+              />
+              <v-btn
+                v-if="!activeSize.builtIn && labelSizes.length > 1"
+                size="small"
+                color="error"
+                variant="text"
+                icon="mdi-delete-outline"
+                :title="t('printLabels.deleteSize')"
+                @click="deleteCurrentSize"
+              />
+            </div>
+
+            <!-- Inline Add New Label Size Bar -->
+            <v-expand-transition>
+              <div v-if="showAddSizeBar" class="border rounded-lg bg-blue-50 pa-2 mb-3 d-flex align-center gap-2 flex-wrap">
+                <v-text-field
+                  v-model.number="newSizeForm.widthMm"
+                  type="number"
+                  min="5"
+                  max="300"
+                  step="0.5"
+                  :label="t('printLabels.newSizeWidth')"
                   density="compact"
                   variant="outlined"
                   bg-color="white"
                   hide-details
+                  style="max-width: 110px;"
+                  @keyup.enter="confirmAddSize"
                 />
-              </v-col>
-              <v-col cols="12" sm="5">
-                <v-select
-                  v-model="prefs.sizeId"
-                  :items="availableSizes"
-                  item-title="name"
-                  item-value="id"
-                  :label="t('printLabels.labelSize')"
-                  prepend-inner-icon="mdi-aspect-ratio"
+                <v-text-field
+                  v-model.number="newSizeForm.heightMm"
+                  type="number"
+                  min="5"
+                  max="300"
+                  step="0.5"
+                  :label="t('printLabels.newSizeHeight')"
                   density="compact"
                   variant="outlined"
                   bg-color="white"
                   hide-details
+                  style="max-width: 110px;"
+                  @keyup.enter="confirmAddSize"
                 />
-              </v-col>
-            </v-row>
+                <v-text-field
+                  v-model="newSizeForm.name"
+                  :label="t('printLabels.newSizeName')"
+                  :placeholder="`${newSizeForm.widthMm || 24} × ${newSizeForm.heightMm || 14} mm`"
+                  density="compact"
+                  variant="outlined"
+                  bg-color="white"
+                  hide-details
+                  class="flex-grow-1"
+                  style="min-width: 140px;"
+                  @keyup.enter="confirmAddSize"
+                />
+                <v-btn
+                  size="small"
+                  color="primary"
+                  variant="flat"
+                  class="text-none font-weight-bold"
+                  :disabled="!isNewSizeValid"
+                  @click="confirmAddSize"
+                >
+                  {{ t('common.create') }}
+                </v-btn>
+                <v-btn
+                  size="small"
+                  variant="text"
+                  color="slate-600"
+                  class="text-none"
+                  @click="showAddSizeBar = false"
+                >
+                  {{ t('common.cancel') }}
+                </v-btn>
+              </div>
+            </v-expand-transition>
 
             <!-- Template Selector & Actions Bar -->
             <div class="text-caption font-weight-bold text-uppercase text-slate-500 mb-2">
@@ -391,11 +458,11 @@
 
             <div class="d-flex align-center justify-center mt-2">
               <v-chip size="x-small" variant="tonal" color="primary" class="font-mono font-weight-bold">
-                {{ activeSize.widthMm }} × {{ activeSize.heightMm }} mm • {{ activePrinter.dpi }} DPI
+                {{ activeSize.widthMm }} × {{ activeSize.heightMm }} mm
               </v-chip>
             </div>
             <div class="text-caption text-slate-500 mt-2 text-center">
-              {{ t('printLabels.printerTip', { printer: activePrinter.name, width: activeSize.widthMm, height: activeSize.heightMm }) }}
+              {{ t('printLabels.printerTip', { width: activeSize.widthMm, height: activeSize.heightMm }) }}
             </div>
           </v-col>
         </v-row>
@@ -487,7 +554,7 @@
       <!-- Footer -->
       <v-card-actions class="px-4 py-3 bg-slate-50 justify-space-between flex-shrink-0">
         <span class="text-caption text-slate-500">
-          {{ t('printLabels.footerSummary', { printer: activePrinter.name, width: activeSize.widthMm, height: activeSize.heightMm }) }}
+          {{ t('printLabels.footerSummary', { size: activeSize.name, width: activeSize.widthMm, height: activeSize.heightMm }) }}
         </span>
         <div class="d-flex gap-2">
           <v-btn variant="text" color="slate-700" @click="internalModel = false">
@@ -522,11 +589,12 @@ import { ref, reactive, computed, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import api from '../services/api';
 import {
-  PRINTER_PROFILES,
-  LABEL_SIZES,
+  DEFAULT_LABEL_SIZES,
   LABEL_LAYOUTS,
   COMPONENT_LABEL_FIELDS,
   FONT_SIZE_OPTIONS,
+  loadLabelSizes,
+  saveLabelSizes,
   loadLabelPreferences,
   saveLabelPreferences,
   loadLabelTemplates,
@@ -563,7 +631,8 @@ const internalModel = computed({
   set: (val) => emit('update:modelValue', val)
 });
 
-const prefs = reactive(loadLabelPreferences());
+const labelSizes = ref(loadLabelSizes());
+const prefs = reactive(loadLabelPreferences(labelSizes.value));
 const templates = ref(loadLabelTemplates());
 
 // Ensure selected templateId exists in loaded templates
@@ -586,6 +655,12 @@ const previewIndex = ref(0);
 const printing = ref(false);
 const showSaveAsNewBar = ref(false);
 const newTemplateName = ref('');
+const showAddSizeBar = ref(false);
+const newSizeForm = reactive({
+  widthMm: 30,
+  heightMm: 20,
+  name: ''
+});
 const snackbar = ref({ show: false, text: '', color: 'success' });
 const categories = ref([]);
 const categoriesLoaded = ref(false);
@@ -731,17 +806,14 @@ const isTemplateDirty = computed(() => {
   return JSON.stringify(workingTemplate.value) !== JSON.stringify(saved);
 });
 
-const activePrinter = computed(() => {
-  return PRINTER_PROFILES.find(p => p.id === prefs.printerId) || PRINTER_PROFILES[0];
-});
-
-const availableSizes = computed(() => {
-  const supported = activePrinter.value.supportedSizes || [];
-  return LABEL_SIZES.filter(s => supported.includes(s.id));
-});
-
 const activeSize = computed(() => {
-  return LABEL_SIZES.find(s => s.id === prefs.sizeId) || LABEL_SIZES[0];
+  return labelSizes.value.find(s => s.id === prefs.sizeId) || labelSizes.value[0] || DEFAULT_LABEL_SIZES[0];
+});
+
+const isNewSizeValid = computed(() => {
+  const w = Number(newSizeForm.widthMm);
+  const h = Number(newSizeForm.heightMm);
+  return Number.isFinite(w) && w >= 5 && w <= 300 && Number.isFinite(h) && h >= 5 && h <= 300;
 });
 
 const activeLayout = computed(() => {
@@ -805,8 +877,8 @@ const previewFrameStyle = computed(() => {
 const previewHtml = computed(() => {
   const item = currentPreviewItem.value;
   if (!item) return '';
-  const css = getLabelStylesheet(activeSize.value, activePrinter.value, false);
-  const body = renderSingleLabelHtml(item, workingTemplate.value, activeSize.value, activePrinter.value, { locale: locale.value });
+  const css = getLabelStylesheet(activeSize.value, false);
+  const body = renderSingleLabelHtml(item, workingTemplate.value, activeSize.value, { locale: locale.value });
   return `<style>${css}</style><div class="bom-label-page" style="page-break-after:auto;">${body}</div>`;
 });
 
@@ -830,16 +902,6 @@ watch(
     previewIndex.value = 0;
   },
   { immediate: true, deep: true }
-);
-
-watch(
-  () => prefs.printerId,
-  (newPrinterId) => {
-    const printer = PRINTER_PROFILES.find(p => p.id === newPrinterId) || PRINTER_PROFILES[0];
-    if (!printer.supportedSizes.includes(prefs.sizeId)) {
-      prefs.sizeId = printer.defaultSizeId;
-    }
-  }
 );
 
 watch(
@@ -1010,12 +1072,48 @@ function selectPreviewItem(entry) {
   }
 }
 
+function openAddSizeBar() {
+  newSizeForm.widthMm = activeSize.value?.widthMm || 30;
+  newSizeForm.heightMm = activeSize.value?.heightMm || 20;
+  newSizeForm.name = '';
+  showAddSizeBar.value = !showAddSizeBar.value;
+}
+
+function confirmAddSize() {
+  if (!isNewSizeValid.value) return;
+  const widthMm = Math.round(Number(newSizeForm.widthMm) * 10) / 10;
+  const heightMm = Math.round(Number(newSizeForm.heightMm) * 10) / 10;
+  const name = newSizeForm.name.trim() || `${widthMm} × ${heightMm} mm`;
+  const id = `size_custom_${Date.now()}`;
+  const created = {
+    id,
+    name,
+    widthMm,
+    heightMm,
+    builtIn: false
+  };
+  labelSizes.value.push(created);
+  saveLabelSizes(labelSizes.value);
+  prefs.sizeId = id;
+  showAddSizeBar.value = false;
+  notify(t('printLabels.sizeCreated'));
+}
+
+function deleteCurrentSize() {
+  if (activeSize.value.builtIn || labelSizes.value.length <= 1) return;
+  const targetId = activeSize.value.id;
+  labelSizes.value = labelSizes.value.filter(s => s.id !== targetId);
+  saveLabelSizes(labelSizes.value);
+  prefs.sizeId = labelSizes.value[0].id;
+  notify(t('printLabels.sizeDeleted'));
+}
+
 function handlePrint() {
   if (totalLabelsToPrint.value === 0) return;
   printing.value = true;
   try {
     executeBrowserLabelPrint(localItems.value, workingTemplate.value, {
-      printerId: prefs.printerId,
+      size: activeSize.value,
       sizeId: prefs.sizeId,
       locale: locale.value
     });

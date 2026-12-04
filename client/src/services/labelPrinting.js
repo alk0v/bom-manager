@@ -1,25 +1,21 @@
-export const PRINTER_PROFILES = [
-  {
-    id: 'zebra_qln220',
-    name: 'Zebra QLn220 (Mobile Thermal)',
-    driver: 'browser_css',
-    dpi: 203,
-    defaultSizeId: '24x14_landscape',
-    supportedSizes: ['24x14_landscape'],
-    marginsMm: { top: 0.6, right: 0.8, bottom: 0.6, left: 0.8 }
-  }
-];
-
-export const LABEL_SIZES = [
+export const DEFAULT_LABEL_SIZES = [
   {
     id: '24x14_landscape',
     name: '24 × 14 mm',
     widthMm: 24,
     heightMm: 14,
-    unprintableBottomMm: 0,
-    orientation: 'landscape'
+    builtIn: true
   }
 ];
+
+export const LABEL_SIZES = DEFAULT_LABEL_SIZES;
+
+export const DEFAULT_LABEL_MARGINS_MM = {
+  top: 0.6,
+  right: 0.8,
+  bottom: 0.6,
+  left: 0.8
+};
 
 export const LABEL_LAYOUTS = [
   { id: '1x1', label: '1×1', rows: 1, cols: 1, cellCount: 1 },
@@ -51,6 +47,7 @@ export const FONT_SIZE_OPTIONS = [4, 4.5, 5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 10,
 
 const PREFS_STORAGE_KEY = 'bom_label_print_prefs_v1';
 const TEMPLATES_STORAGE_KEY = 'bom_label_templates_v1';
+const LABEL_SIZES_STORAGE_KEY = 'bom_label_sizes_v1';
 
 const DEFAULT_CELL_FIELD_SEQUENCE = ['component', 'package', 'shortDescription', 'marking'];
 
@@ -191,13 +188,76 @@ function sanitizeTemplate(tpl) {
   };
 }
 
+function cloneSizes(list) {
+  return JSON.parse(JSON.stringify(list));
+}
+
+function clampDimensionMm(val, fallback) {
+  const num = Number(val);
+  if (!Number.isFinite(num) || num <= 0) return fallback;
+  return Math.round(Math.min(300, Math.max(5, num)) * 10) / 10;
+}
+
+function sanitizeLabelSize(size) {
+  const widthMm = clampDimensionMm(size?.widthMm, 24);
+  const heightMm = clampDimensionMm(size?.heightMm, 14);
+  const id = String(size?.id || `size_${Date.now()}`);
+  const rawName = typeof size?.name === 'string' ? size.name.trim() : '';
+  return {
+    id,
+    name: rawName || `${widthMm} × ${heightMm} mm`,
+    widthMm,
+    heightMm,
+    builtIn: Boolean(size?.builtIn)
+  };
+}
+
 /**
- * Loads persisted printer/size/template preferences from localStorage.
+ * Loads label sizes from localStorage, ensuring built-in sizes are present.
  */
-export function loadLabelPreferences() {
+export function loadLabelSizes() {
+  try {
+    if (typeof localStorage === 'undefined') return cloneSizes(DEFAULT_LABEL_SIZES);
+    const raw = localStorage.getItem(LABEL_SIZES_STORAGE_KEY);
+    if (!raw) return cloneSizes(DEFAULT_LABEL_SIZES);
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      return cloneSizes(DEFAULT_LABEL_SIZES);
+    }
+    const sanitized = parsed.map(sanitizeLabelSize);
+    for (const def of DEFAULT_LABEL_SIZES) {
+      if (!sanitized.some(s => s.id === def.id)) {
+        sanitized.unshift(cloneSizes(def));
+      }
+    }
+    return sanitized;
+  } catch {
+    return cloneSizes(DEFAULT_LABEL_SIZES);
+  }
+}
+
+/**
+ * Persists label sizes array to localStorage.
+ */
+export function saveLabelSizes(sizes) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const normalized = (sizes || []).map(sanitizeLabelSize);
+    localStorage.setItem(LABEL_SIZES_STORAGE_KEY, JSON.stringify(normalized));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Loads persisted size/template preferences from localStorage.
+ */
+export function loadLabelPreferences(availableSizes) {
+  const sizes = Array.isArray(availableSizes) && availableSizes.length > 0
+    ? availableSizes
+    : loadLabelSizes();
   const defaults = {
-    printerId: 'zebra_qln220',
-    sizeId: '24x14_landscape',
+    sizeId: sizes[0]?.id || '24x14_landscape',
     templateId: 'tpl_2x1_default'
   };
   try {
@@ -206,8 +266,7 @@ export function loadLabelPreferences() {
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
     return {
-      printerId: PRINTER_PROFILES.some(p => p.id === parsed.printerId) ? parsed.printerId : defaults.printerId,
-      sizeId: LABEL_SIZES.some(s => s.id === parsed.sizeId) ? parsed.sizeId : defaults.sizeId,
+      sizeId: sizes.some(s => s.id === parsed.sizeId) ? parsed.sizeId : defaults.sizeId,
       templateId: parsed.templateId || defaults.templateId
     };
   } catch {
@@ -216,13 +275,12 @@ export function loadLabelPreferences() {
 }
 
 /**
- * Saves printer/size/template preferences to localStorage.
+ * Saves size/template preferences to localStorage.
  */
 export function saveLabelPreferences(prefs) {
   try {
     if (typeof localStorage === 'undefined') return;
     localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify({
-      printerId: prefs.printerId,
       sizeId: prefs.sizeId,
       templateId: prefs.templateId
     }));
@@ -524,13 +582,11 @@ export function escapeHtml(str) {
 /**
  * Shared CSS for both the live preview and the isolated print iframe.
  */
-export function getLabelStylesheet(size, printer, forPrint = true) {
-  const s = size || LABEL_SIZES[0];
-  const p = printer || PRINTER_PROFILES[0];
+export function getLabelStylesheet(size, forPrint = true) {
+  const s = size || DEFAULT_LABEL_SIZES[0];
   const w = s.widthMm;
   const h = s.heightMm;
-  const unprintableBottom = Number(s.unprintableBottomMm) || 0;
-  const m = p.marginsMm || { top: 0.6, right: 0.8, bottom: 0.6, left: 0.8 };
+  const m = DEFAULT_LABEL_MARGINS_MM;
 
   const pageCss = forPrint ? `
     @page {
@@ -557,7 +613,7 @@ export function getLabelStylesheet(size, printer, forPrint = true) {
     .bom-label-page {
       width: ${w}mm;
       height: ${h}mm;
-      padding: ${m.top}mm ${m.right}mm ${m.bottom + unprintableBottom}mm ${m.left}mm;
+      padding: ${m.top}mm ${m.right}mm ${m.bottom}mm ${m.left}mm;
       page-break-after: always;
       break-after: page;
       overflow: hidden;
@@ -609,14 +665,12 @@ export function getLabelStylesheet(size, printer, forPrint = true) {
 /**
  * Renders HTML for a single thermal component label according to the active template.
  */
-export function renderSingleLabelHtml(item, template, size = LABEL_SIZES[0], printer = PRINTER_PROFILES[0], options = {}) {
+export function renderSingleLabelHtml(item, template, size = DEFAULT_LABEL_SIZES[0], options = {}) {
   const layout = LABEL_LAYOUTS.find(l => l.id === template?.layoutId) || LABEL_LAYOUTS[2];
   const cells = normalizeTemplateCells(layout.id, template?.cells);
-  const s = size || LABEL_SIZES[0];
-  const p = printer || PRINTER_PROFILES[0];
-  const margins = p.marginsMm || { top: 0.6, right: 0.8, bottom: 0.6, left: 0.8 };
-  const unprintableBottom = Number(s.unprintableBottomMm) || 0;
-  const printableHeightMm = Math.max(2, s.heightMm - margins.top - margins.bottom - unprintableBottom);
+  const s = size || DEFAULT_LABEL_SIZES[0];
+  const margins = DEFAULT_LABEL_MARGINS_MM;
+  const printableHeightMm = Math.max(2, s.heightMm - margins.top - margins.bottom);
   const cellHeightMm = printableHeightMm / layout.rows;
 
   const gridStyle = `grid-template-rows: repeat(${layout.rows}, minmax(0, 1fr)); grid-template-columns: repeat(${layout.cols}, minmax(0, 1fr));`;
@@ -665,17 +719,17 @@ export function renderSingleLabelHtml(item, template, size = LABEL_SIZES[0], pri
 }
 
 /**
- * Opens an isolated hidden iframe and triggers the browser print dialog for Zebra QLn220.
+ * Opens an isolated hidden iframe and triggers the browser print dialog.
  */
 export function executeBrowserLabelPrint(labels, template, options = {}) {
-  const printer = PRINTER_PROFILES.find(p => p.id === options.printerId) || PRINTER_PROFILES[0];
-  const size = LABEL_SIZES.find(s => s.id === options.sizeId) || LABEL_SIZES[0];
+  const allSizes = loadLabelSizes();
+  const size = options.size || allSizes.find(s => s.id === options.sizeId) || allSizes[0] || DEFAULT_LABEL_SIZES[0];
 
   const pagesHtml = [];
   for (const item of labels || []) {
     if (!item || !item.selected) continue;
     const copies = Math.max(1, Number(item.copies) || 1);
-    const innerHtml = renderSingleLabelHtml(item, template, size, printer, { locale: options.locale || 'en' });
+    const innerHtml = renderSingleLabelHtml(item, template, size, { locale: options.locale || 'en' });
     for (let c = 0; c < copies; c++) {
       pagesHtml.push(`<div class="bom-label-page">${innerHtml}</div>`);
     }
@@ -706,7 +760,7 @@ export function executeBrowserLabelPrint(labels, template, options = {}) {
       <head>
         <meta charset="utf-8" />
         <title>Print Component Labels</title>
-        <style>${getLabelStylesheet(size, printer, true)}</style>
+        <style>${getLabelStylesheet(size, true)}</style>
       </head>
       <body>
         ${pagesHtml.join('\n')}

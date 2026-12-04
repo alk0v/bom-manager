@@ -1,8 +1,28 @@
 export const releasesEn = [
   {
+    version: '0.4.2',
+    date: '2026-12-05',
+    isCurrent: true,
+    summary: 'Version 0.4.2 simplifies component label printing by removing the redundant printer profile selector and adding support for creating custom label sizes.',
+    features: [
+      {
+        icon: 'mdi-aspect-ratio',
+        color: 'primary',
+        title: 'Custom Label Sizes',
+        description: 'Added the ability to create and delete custom label sizes (width and height in mm, with an optional custom name) directly inside the Print Component Labels dialog, persisted in localStorage.'
+      },
+      {
+        icon: 'mdi-printer-outline',
+        color: 'teal',
+        title: 'Simplified Native Driver Printing',
+        description: 'Removed the redundant Printer Profile dropdown and hardcoded printer-specific DPI/name references so label printing works directly with any native OS printer driver.'
+      }
+    ]
+  },
+  {
     version: '0.4.1',
     date: '2026-11-30',
-    isCurrent: true,
+    isCurrent: false,
     summary: 'Version 0.4.1 fixes issues when opening and editing category-specific custom parameters and package associations in the Categories Dictionary.',
     features: [
       {

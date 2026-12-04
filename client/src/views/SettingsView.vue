@@ -1045,7 +1045,7 @@ PORT=3001</pre>
                         <td class="text-slate-500 font-weight-medium py-2">Release Stage</td>
                         <td class="text-slate-900 py-2">
                           <v-chip size="x-small" color="primary" variant="flat" class="font-mono font-weight-bold">
-                            v{{ appInfo.version }} - Pre-Production
+                            v{{ appInfo.version }} - {{ APP_STAGE }}
                           </v-chip>
                         </td>
                       </tr>
@@ -1079,7 +1079,7 @@ PORT=3001</pre>
                 </v-card-title>
                 <v-card-text class="pa-4">
                   <p class="text-body-2 text-slate-600 mb-4">
-                    Version 0.3.1 introduces hardware project tagging, multi-select tag filtering, refined Settings layout, and enhanced responsive modals.
+                    {{ currentRelease?.summary }}
                   </p>
                   <div class="d-flex flex-wrap gap-2">
                     <v-btn
@@ -1092,7 +1092,7 @@ PORT=3001</pre>
                       View Full Release Notes
                     </v-btn>
                     <v-btn
-                      href="https://github.com/alk0v/bom-manager"
+                      :href="APP_REPOSITORY"
                       target="_blank"
                       variant="tonal"
                       size="small"
@@ -1244,7 +1244,9 @@ import api from '../services/api';
 import ComponentTableTemplatesTab from '../components/ComponentTableTemplatesTab.vue';
 import { useCurrencyStore, CURRENCY_SYMBOLS, CURRENCY_NAMES } from '../stores/currency';
 import { formatDate, formatCurrency } from '../utils/formatters';
-import { APP_VERSION } from '../config/appConfig';
+import { APP_VERSION, APP_STAGE, APP_REPOSITORY } from '../config/appConfig';
+import { releasesEn } from '../data/releaseNotes/en';
+import { releasesUk } from '../data/releaseNotes/uk';
 
 const route = useRoute();
 const { t, locale } = useI18n();
@@ -1288,6 +1290,11 @@ const onLanguageChange = (val) => {
 
 watch(() => locale.value, (newVal) => {
   selectedLanguage.value = newVal;
+});
+
+const currentRelease = computed(() => {
+  const list = locale.value === 'uk' ? releasesUk : releasesEn;
+  return list.find(r => r.version === APP_VERSION) || list.find(r => r.isCurrent) || list[0];
 });
 
 const appInfo = reactive({
