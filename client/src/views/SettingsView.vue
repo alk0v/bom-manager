@@ -93,6 +93,10 @@
             <v-icon start size="18">mdi-translate</v-icon>
             {{ t('settings.tabGeneral') }}
           </v-tab>
+          <v-tab value="components-table" class="text-none font-weight-bold">
+            <v-icon start size="18">mdi-table-cog</v-icon>
+            {{ t('settings.tabComponentsTable') }}
+          </v-tab>
           <v-tab value="currencies" class="text-none font-weight-bold">
             <v-icon start size="18">mdi-currency-usd</v-icon>
             {{ t('settings.tabCurrencies') }}
@@ -353,7 +357,12 @@
           </v-row>
         </v-window-item>
 
-        <!-- TAB 1: CURRENCIES & EXCHANGE RATES -->
+        <!-- TAB 1: COMPONENTS TABLE TEMPLATES -->
+        <v-window-item value="components-table" class="pa-6">
+          <ComponentTableTemplatesTab @toast="({ text, color }) => showToast(text, color)" />
+        </v-window-item>
+
+        <!-- TAB 2: CURRENCIES & EXCHANGE RATES -->
         <v-window-item value="currencies" class="pa-6">
           <v-row>
             <!-- Default Currency Selection -->
@@ -1228,13 +1237,16 @@ PORT=3001</pre>
 
 <script setup>
 import { ref, reactive, computed, watch, onMounted } from 'vue';
+import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import axios from 'axios';
 import api from '../services/api';
+import ComponentTableTemplatesTab from '../components/ComponentTableTemplatesTab.vue';
 import { useCurrencyStore, CURRENCY_SYMBOLS, CURRENCY_NAMES } from '../stores/currency';
 import { formatDate, formatCurrency } from '../utils/formatters';
 import { APP_VERSION } from '../config/appConfig';
 
+const route = useRoute();
 const { t, locale } = useI18n();
 const currencyStore = useCurrencyStore();
 
@@ -1620,6 +1632,10 @@ async function triggerRecalculateOrders() {
 }
 
 onMounted(() => {
+  const validTabs = new Set(['general', 'components-table', 'currencies', 'database', 'media', 'about']);
+  if (route.query.tab && validTabs.has(String(route.query.tab))) {
+    activeTab.value = String(route.query.tab);
+  }
   loadSettings();
   loadCurrencySettings();
   runDiagnostics();

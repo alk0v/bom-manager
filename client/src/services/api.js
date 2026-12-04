@@ -131,11 +131,24 @@ export const api = {
   bulkUpdateComponents: (payload) => client.post('/components/bulk-update', payload).then(res => res.data),
   updateComponentMinQty: (id, minQty) => client.patch(`/components/${id}/min-qty`, { minQty }).then(res => res.data),
   updateComponentQty: (id, qty) => client.patch(`/components/${id}/qty`, { qty }).then(res => res.data),
+  patchComponentInline: (id, field, value) => client.patch(`/components/${id}/inline`, { field, value }).then(res => res.data),
+  patchComponentCustomField: (id, fieldId, value) => client.patch(`/components/${id}/custom-fields/${fieldId}`, { value }).then(res => res.data),
   purchaseComponent: (id, data) => client.post(`/components/${id}/purchase`, data).then(res => res.data),
+  getComponentLinks: (id) => client.get(`/components/${id}/links`).then(res => res.data),
+  addComponentLink: (id, data) => client.post(`/components/${id}/links`, data).then(res => res.data),
+  updateComponentLink: (id, linkId, data) => client.put(`/components/${id}/links/${linkId}`, data).then(res => res.data),
+  deleteComponentLink: (id, linkId) => client.delete(`/components/${id}/links/${linkId}`).then(res => res.data),
   getComponentUsage: (id) => client.get(`/components/${id}/usage`).then(res => res.data),
   deleteComponent: (id, force = false) => client.delete(`/components/${id}`, { params: { force } }).then(res => res.data),
   downloadComponentsTemplate: () => client.get('/components/template-csv', { responseType: 'blob' }).then(res => res.data),
   importComponentsCsv: (payload) => client.post('/components/import-csv', payload).then(res => res.data),
+  // Component Export & Import
+  exportComponentsUrl: (ids = []) => `/api/components/export?ids=${ids.join(',')}`,
+  exportComponents: (ids = []) => client.post('/components/export', { ids }, { responseType: 'blob' }),
+  parseComponentsImport: (formData) => client.post('/components/import/preview', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' }
+  }).then(res => res.data),
+  executeComponentsImport: (payload) => client.post('/components/import/execute', payload).then(res => res.data),
 
   // Category Groups, Categories, Packages & Storages
   getCategoryGroups: () => client.get('/category-groups').then(res => res.data),
@@ -170,6 +183,17 @@ export const api = {
   executePackagesImport: (payload) => client.post('/packages/import/execute', payload).then(res => res.data),
 
   getStorages: () => client.get('/storages').then(res => res.data),
+
+  // Vendors & Compatibility Groups
+  getVendors: () => client.get('/vendors').then(res => res.data),
+  createVendor: (data) => client.post('/vendors', data).then(res => res.data),
+  updateVendor: (id, data) => client.put(`/vendors/${id}`, data).then(res => res.data),
+  deleteVendor: (id, force = false) => client.delete(`/vendors/${id}`, { params: { force } }).then(res => res.data),
+
+  getComponentGroups: () => client.get('/component-groups').then(res => res.data),
+  createComponentGroup: (data) => client.post('/component-groups', data).then(res => res.data),
+  updateComponentGroup: (id, data) => client.put(`/component-groups/${id}`, data).then(res => res.data),
+  deleteComponentGroup: (id) => client.delete(`/component-groups/${id}`).then(res => res.data),
 
   // Tags
   getTags: () => client.get('/tags').then(res => res.data),
@@ -227,11 +251,21 @@ export const api = {
 
   // Media upload
   uploadMedia: (folder, file, filename) => {
+    let targetFolder = folder;
+    let targetFile = file;
+    let targetFilename = filename;
+
+    // Gracefully handle argument transposition if file was passed as first argument
+    if (folder instanceof Blob || (folder && typeof folder === 'object' && typeof folder.name === 'string')) {
+      targetFile = folder;
+      targetFolder = typeof file === 'string' ? file : 'packages';
+    }
+
     const formData = new FormData();
-    formData.append('file', file);
-    formData.append('folder', folder);
-    if (filename) {
-      formData.append('filename', filename);
+    formData.append('file', targetFile);
+    formData.append('folder', targetFolder);
+    if (targetFilename) {
+      formData.append('filename', targetFilename);
     }
     return client.post('/media/upload', formData, {
       headers: {
@@ -255,7 +289,14 @@ export const api = {
   },
   recalculateOrderCosts() {
     return client.post('/settings/currencies/recalculate').then(res => res.data);
-  }
+  },
+
+  // Component Table Templates
+  getComponentTableTemplates: () => client.get('/settings/component-table-templates').then(res => res.data),
+  createComponentTableTemplate: (data) => client.post('/settings/component-table-templates', data).then(res => res.data),
+  updateComponentTableTemplate: (id, data) => client.put(`/settings/component-table-templates/${id}`, data).then(res => res.data),
+  setDefaultComponentTableTemplate: (id) => client.patch(`/settings/component-table-templates/${id}/default`).then(res => res.data),
+  deleteComponentTableTemplate: (id) => client.delete(`/settings/component-table-templates/${id}`).then(res => res.data)
 };
 
 export default api;

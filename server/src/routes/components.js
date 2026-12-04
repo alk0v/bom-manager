@@ -1,6 +1,22 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db');
+const path = require('path');
+const multer = require('multer');
+const {
+  exportComponentsToZip,
+  parseComponentsExportPackage,
+  executeComponentsImport
+} = require('../utils/componentsExportImport');
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 100 * 1024 * 1024 }
+});
+
+const mediaDir = process.env.MEDIA_DIR
+  ? path.resolve(process.env.MEDIA_DIR)
+  : path.resolve(__dirname, '../../../media');
 const currencyService = require('../services/currencyService');
 
 // GET /api/components - list components with optional search & filtering
@@ -14,6 +30,9 @@ router.get('/', async (req, res) => {
       packageIds,
       projectId,
       groupId,
+      vendorId,
+      vendorIds,
+      compatibilityGroupId,
       isSmd,
       minPins,
       maxPins,
@@ -28,9 +47,9 @@ router.get('/', async (req, res) => {
 
     // Search keyword across multiple fields
     if (search && search.trim()) {
-      whereClauses.push('(c.component LIKE ? OR c.description LIKE ? OR c.marking LIKE ? OR c.shortDescription LIKE ?)');
+      whereClauses.push('(c.component LIKE ? OR c.description LIKE ? OR c.marking LIKE ? OR c.shortDescription LIKE ? OR v.name LIKE ?)');
       const term = `%${search.trim()}%`;
-      params.push(term, term, term, term);
+      params.push(term, term, term, term, term);
     }
 
     // Category Group filter
@@ -78,6 +97,34 @@ router.get('/', async (req, res) => {
       const placeholders = parsedPackageIds.map(() => '?').join(', ');
       whereClauses.push(`c.package_id IN (${placeholders})`);
       params.push(...parsedPackageIds);
+    }
+
+    // Vendor filter (multi-choice supported)
+    let parsedVendorIds = [];
+    if (vendorIds) {
+      if (Array.isArray(vendorIds)) {
+        parsedVendorIds = vendorIds.map(x => parseInt(x, 10)).filter(x => !isNaN(x));
+      } else if (typeof vendorIds === 'string') {
+        parsedVendorIds = vendorIds.split(',').map(x => parseInt(x, 10)).filter(x => !isNaN(x));
+      }
+    } else if (vendorId) {
+      const parsed = parseInt(vendorId, 10);
+      if (!isNaN(parsed)) parsedVendorIds = [parsed];
+    }
+
+    if (parsedVendorIds.length > 0) {
+      const placeholders = parsedVendorIds.map(() => '?').join(', ');
+      whereClauses.push(`c.vendor_id IN (${placeholders})`);
+      params.push(...parsedVendorIds);
+    }
+
+    // Compatibility group filter
+    if (compatibilityGroupId) {
+      const parsedCompGroup = parseInt(compatibilityGroupId, 10);
+      if (!isNaN(parsedCompGroup)) {
+        whereClauses.push('c.group_id = ?');
+        params.push(parsedCompGroup);
+      }
     }
 
     // Project filter (components linked to project BOM)
@@ -188,6 +235,7 @@ router.get('/', async (req, res) => {
       FROM i_components c
       LEFT JOIN i_categories cat ON c.category_id = cat.ID
       LEFT JOIN i_packages pkg ON c.package_id = pkg.ID
+      LEFT JOIN i_vendors v ON c.vendor_id = v.id
       ${whereSql}
     `;
     const [countRows] = await pool.query(countQuery, params);
@@ -199,6 +247,8 @@ router.get('/', async (req, res) => {
         c.component,
         c.category_id,
         c.package_id,
+        c.vendor_id,
+        c.group_id,
         c.description,
         c.shortDescription,
         c.marking,
@@ -212,11 +262,16 @@ router.get('/', async (req, res) => {
         pkg.package,
         pkg.pinQuantity,
         pkg.isSmd,
-        pkg.drawingURL
+        pkg.drawingURL,
+        v.name AS vendorName,
+        compg.name AS compatibilityGroupName,
+        (SELECT COUNT(*) FROM i_components c2 WHERE c2.group_id = c.group_id AND c.group_id IS NOT NULL AND c2.ID != c.ID) AS compatibleCount
       FROM i_components c
       LEFT JOIN i_categories cat ON c.category_id = cat.ID
       LEFT JOIN i_category_groups cg ON cat.groupId = cg.id
       LEFT JOIN i_packages pkg ON c.package_id = pkg.ID
+      LEFT JOIN i_vendors v ON c.vendor_id = v.id
+      LEFT JOIN i_component_groups compg ON c.group_id = compg.id
       ${whereSql}
       ORDER BY c.component ASC
       LIMIT ? OFFSET ?
@@ -606,6 +661,76 @@ router.post('/import-csv', async (req, res) => {
   }
 });
 
+// POST /api/components/export - export components and media to ZIP
+router.post('/export', async (req, res) => {
+  try {
+    const ids = req.body?.ids || [];
+    await exportComponentsToZip(ids, pool, mediaDir, res);
+  } catch (error) {
+    console.error('Error exporting components:', error);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Failed to export components', details: error.message });
+    }
+  }
+});
+
+// GET /api/components/export - export components and media to ZIP via query params
+router.get('/export', async (req, res) => {
+  try {
+    const rawIds = req.query?.ids ? req.query.ids.split(',') : [];
+    await exportComponentsToZip(rawIds, pool, mediaDir, res);
+  } catch (error) {
+    console.error('Error exporting components:', error);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Failed to export components', details: error.message });
+    }
+  }
+});
+
+// POST /api/components/import/preview - upload and parse components export package (.zip / .json)
+router.post('/import/preview', (req, res) => {
+  upload.single('file')(req, res, async (err) => {
+    if (err) {
+      console.error('Components import upload error:', err);
+      return res.status(400).json({ error: err.message || 'File upload failed' });
+    }
+
+    if (!req.file) {
+      return res.status(400).json({ error: 'Please upload a components export .zip or .json file' });
+    }
+
+    try {
+      const previewData = await parseComponentsExportPackage(
+        req.file.buffer,
+        req.file.originalname,
+        pool,
+        mediaDir
+      );
+      res.json(previewData);
+    } catch (parseError) {
+      console.error('Error parsing components export package:', parseError);
+      res.status(400).json({
+        error: 'Failed to parse components package',
+        details: parseError.message
+      });
+    }
+  });
+});
+
+// POST /api/components/import/execute - execute components and packages import
+router.post('/import/execute', async (req, res) => {
+  try {
+    const result = await executeComponentsImport(req.body, pool, mediaDir);
+    res.status(201).json(result);
+  } catch (importError) {
+    console.error('Error executing components import:', importError);
+    res.status(500).json({
+      error: 'Failed to import components',
+      details: importError.message
+    });
+  }
+});
+
 // GET /api/components/:id - single component details + warehouse stock breakdown
 router.get('/:id', async (req, res) => {
   try {
@@ -615,6 +740,8 @@ router.get('/:id', async (req, res) => {
         c.component,
         c.category_id,
         c.package_id,
+        c.vendor_id,
+        c.group_id,
         c.description,
         c.shortDescription,
         c.marking,
@@ -626,10 +753,15 @@ router.get('/:id', async (req, res) => {
         pkg.package,
         pkg.pinQuantity,
         pkg.isSmd,
-        pkg.drawingURL
+        pkg.drawingURL,
+        v.name AS vendorName,
+        v.website AS vendorWebsite,
+        compg.name AS compatibilityGroupName
       FROM i_components c
       LEFT JOIN i_categories cat ON c.category_id = cat.ID
       LEFT JOIN i_packages pkg ON c.package_id = pkg.ID
+      LEFT JOIN i_vendors v ON c.vendor_id = v.id
+      LEFT JOIN i_component_groups compg ON c.group_id = compg.id
       WHERE c.ID = ?
     `, [req.params.id]);
 
@@ -766,6 +898,56 @@ router.get('/:id', async (req, res) => {
 
     component.customFields = customFieldRows;
 
+    // Fetch supplier purchase links (where to buy)
+    const [linkRows] = await pool.query(`
+      SELECT id, componentId, supplier, price, currency, url, comment, createdAt
+      FROM t_component_links
+      WHERE componentId = ?
+      ORDER BY id DESC
+    `, [req.params.id]);
+
+    const todayStr = new Date().toISOString().slice(0, 10);
+    component.supplierLinks = (linkRows || []).map(l => {
+      const rawPrice = l.price != null ? Number(l.price) : 0;
+      const linkCurr = (l.currency || defaultCurrency).toUpperCase();
+      const rateInfo = currencyService.findNearestRate(allRates, linkCurr, defaultCurrency, todayStr);
+      const convertedPrice = Math.round(rawPrice * rateInfo.rate * 10000) / 10000;
+      return {
+        id: l.id,
+        componentId: l.componentId,
+        supplier: l.supplier || '',
+        price: rawPrice,
+        currency: linkCurr,
+        convertedPrice,
+        url: l.url || '',
+        comment: l.comment || '',
+        createdAt: l.createdAt
+      };
+    });
+
+    // Fetch compatible vendor variants sharing the same group_id
+    component.compatibleComponents = [];
+    if (component.group_id) {
+      const [compatRows] = await pool.query(`
+        SELECT
+          c.ID,
+          c.component,
+          c.vendor_id,
+          v.name AS vendorName,
+          c.marking,
+          c.qty,
+          c.photoURL,
+          c.datasheetURL,
+          pkg.package
+        FROM i_components c
+        LEFT JOIN i_vendors v ON c.vendor_id = v.id
+        LEFT JOIN i_packages pkg ON c.package_id = pkg.ID
+        WHERE c.group_id = ? AND c.ID != ?
+        ORDER BY c.qty DESC, v.name ASC, c.component ASC
+      `, [component.group_id, component.ID]);
+      component.compatibleComponents = compatRows;
+    }
+
     res.json(component);
   } catch (error) {
     console.error('Error fetching component:', error);
@@ -846,6 +1028,8 @@ router.post('/', async (req, res) => {
     component,
     category_id = null,
     package_id = 28,
+    vendor_id = null,
+    group_id = null,
     description = '',
     shortDescription = '',
     marking = '',
@@ -865,16 +1049,20 @@ router.post('/', async (req, res) => {
   const parsedMinQty = minQty !== undefined && minQty !== null ? (parseInt(minQty, 10) || 0) : 0;
   const parsedCategoryId = category_id ? parseInt(category_id, 10) : null;
   const parsedPackageId = package_id ? parseInt(package_id, 10) : 28;
+  const parsedVendorId = vendor_id ? parseInt(vendor_id, 10) : null;
+  const parsedGroupId = group_id ? parseInt(group_id, 10) : null;
 
   try {
     const [result] = await pool.query(
       `INSERT INTO i_components 
-       (component, category_id, package_id, description, shortDescription, marking, datasheetURL, photoURL, qty, minQty)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (component, category_id, package_id, vendor_id, group_id, description, shortDescription, marking, datasheetURL, photoURL, qty, minQty)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         component.trim(),
         parsedCategoryId,
         parsedPackageId,
+        parsedVendorId,
+        parsedGroupId,
         description ? description.trim() : '',
         shortDescription ? shortDescription.trim() : '',
         marking ? marking.trim() : '',
@@ -1056,6 +1244,8 @@ router.put('/:id', async (req, res) => {
     component,
     category_id,
     package_id,
+    vendor_id,
+    group_id,
     description,
     shortDescription,
     marking,
@@ -1077,6 +1267,8 @@ router.put('/:id', async (req, res) => {
     const parsedQty = qty !== undefined && qty !== null ? (parseInt(qty, 10) || 0) : 0;
     const parsedCategoryId = category_id !== undefined ? (category_id ? parseInt(category_id, 10) : null) : undefined;
     const parsedPackageId = package_id !== undefined ? (package_id ? parseInt(package_id, 10) : 28) : undefined;
+    const parsedVendorId = vendor_id !== undefined ? (vendor_id ? parseInt(vendor_id, 10) : null) : undefined;
+    const parsedGroupId = group_id !== undefined ? (group_id ? parseInt(group_id, 10) : null) : undefined;
 
     let updateFields = [];
     let updateParams = [];
@@ -1092,6 +1284,14 @@ router.put('/:id', async (req, res) => {
     if (parsedPackageId !== undefined) {
       updateFields.push('package_id = ?');
       updateParams.push(parsedPackageId);
+    }
+    if (parsedVendorId !== undefined) {
+      updateFields.push('vendor_id = ?');
+      updateParams.push(parsedVendorId);
+    }
+    if (parsedGroupId !== undefined) {
+      updateFields.push('group_id = ?');
+      updateParams.push(parsedGroupId);
     }
     if (description !== undefined) {
       updateFields.push('description = ?');
@@ -1193,6 +1393,192 @@ router.patch('/:id/qty', async (req, res) => {
   } catch (error) {
     console.error('Error updating component qty:', error);
     res.status(500).json({ error: 'Failed to update stock quantity', details: error.message });
+  }
+});
+
+// PATCH /api/components/:id/inline - quickly update a single standard component field
+router.patch('/:id/inline', async (req, res) => {
+  const componentId = parseInt(req.params.id, 10);
+  if (isNaN(componentId)) {
+    return res.status(400).json({ error: 'Invalid component ID' });
+  }
+
+  const { field, value } = req.body || {};
+  const allowedFields = new Set([
+    'component',
+    'marking',
+    'category_id',
+    'package_id',
+    'vendor_id',
+    'group_id',
+    'shortDescription',
+    'description',
+    'datasheetURL',
+    'qty',
+    'minQty'
+  ]);
+
+  if (!field || !allowedFields.has(field)) {
+    return res.status(400).json({ error: 'Unsupported or non-editable field' });
+  }
+
+  let dbVal = null;
+  if (field === 'component') {
+    const trimmed = value !== null && value !== undefined ? String(value).trim() : '';
+    if (!trimmed) {
+      return res.status(400).json({ error: 'Component name cannot be empty' });
+    }
+    dbVal = trimmed;
+  } else if (field === 'marking' || field === 'shortDescription' || field === 'description') {
+    dbVal = value !== null && value !== undefined ? String(value).trim() : '';
+  } else if (field === 'datasheetURL') {
+    const trimmed = value !== null && value !== undefined ? String(value).trim() : '';
+    dbVal = trimmed || null;
+  } else if (field === 'category_id' || field === 'vendor_id' || field === 'group_id') {
+    if (value === null || value === undefined || value === '') {
+      dbVal = null;
+    } else {
+      const parsed = parseInt(value, 10);
+      if (isNaN(parsed)) {
+        return res.status(400).json({ error: `Invalid integer value for ${field}` });
+      }
+      dbVal = parsed;
+    }
+  } else if (field === 'package_id') {
+    if (value === null || value === undefined || value === '') {
+      dbVal = 28;
+    } else {
+      const parsed = parseInt(value, 10);
+      if (isNaN(parsed)) {
+        return res.status(400).json({ error: 'Invalid integer value for package_id' });
+      }
+      dbVal = parsed;
+    }
+  } else if (field === 'qty' || field === 'minQty') {
+    const parsed = parseInt(value, 10);
+    if (isNaN(parsed) || parsed < 0) {
+      return res.status(400).json({ error: `${field} must be a non-negative integer` });
+    }
+    dbVal = parsed;
+  }
+
+  try {
+    const [existing] = await pool.query('SELECT ID FROM i_components WHERE ID = ?', [componentId]);
+    if (existing.length === 0) {
+      return res.status(404).json({ error: 'Component not found' });
+    }
+
+    await pool.query(`UPDATE i_components SET ${field} = ? WHERE ID = ?`, [dbVal, componentId]);
+
+    const [rows] = await pool.query(`
+      SELECT 
+        c.ID,
+        c.component,
+        c.category_id,
+        c.package_id,
+        c.vendor_id,
+        c.group_id,
+        c.description,
+        c.shortDescription,
+        c.marking,
+        c.datasheetURL,
+        c.photoURL,
+        c.qty,
+        COALESCE(c.minQty, 0) AS minQty,
+        cat.category,
+        pkg.package,
+        pkg.pinQuantity,
+        pkg.isSmd,
+        pkg.drawingURL,
+        v.name AS vendorName,
+        compg.name AS compatibilityGroupName
+      FROM i_components c
+      LEFT JOIN i_categories cat ON c.category_id = cat.ID
+      LEFT JOIN i_packages pkg ON c.package_id = pkg.ID
+      LEFT JOIN i_vendors v ON c.vendor_id = v.id
+      LEFT JOIN i_component_groups compg ON c.group_id = compg.id
+      WHERE c.ID = ?
+    `, [componentId]);
+
+    res.json({ success: true, component: rows[0] });
+  } catch (error) {
+    console.error('Error updating component inline field:', error);
+    res.status(500).json({ error: 'Failed to update component field', details: error.message });
+  }
+});
+
+// PATCH /api/components/:id/custom-fields/:fieldId - quickly upsert or clear a single custom attribute value
+router.patch('/:id/custom-fields/:fieldId', async (req, res) => {
+  const componentId = parseInt(req.params.id, 10);
+  const fieldId = parseInt(req.params.fieldId, 10);
+  if (isNaN(componentId) || isNaN(fieldId)) {
+    return res.status(400).json({ error: 'Invalid component ID or field ID' });
+  }
+
+  const { value } = req.body || {};
+
+  try {
+    const [compRows] = await pool.query('SELECT ID FROM i_components WHERE ID = ?', [componentId]);
+    if (compRows.length === 0) {
+      return res.status(404).json({ error: 'Component not found' });
+    }
+
+    const [fieldRows] = await pool.query(
+      'SELECT id, categoryId, fieldName, fieldLabel, fieldType, unit, options FROM t_category_fields WHERE id = ?',
+      [fieldId]
+    );
+    if (fieldRows.length === 0) {
+      return res.status(404).json({ error: 'Custom field not found' });
+    }
+    const fieldDef = fieldRows[0];
+
+    const strVal = value !== null && value !== undefined ? String(value).trim() : '';
+    if (strVal === '') {
+      await pool.query(
+        'DELETE FROM t_component_field_values WHERE componentId = ? AND fieldId = ?',
+        [componentId, fieldId]
+      );
+      return res.json({ success: true, deleted: true, fieldId });
+    }
+
+    const parsedNum = parseFloat(strVal);
+    const numValue = !isNaN(parsedNum) ? parsedNum : null;
+
+    const [existingVal] = await pool.query(
+      'SELECT id FROM t_component_field_values WHERE componentId = ? AND fieldId = ?',
+      [componentId, fieldId]
+    );
+
+    if (existingVal.length > 0) {
+      await pool.query(
+        'UPDATE t_component_field_values SET fieldValue = ?, numValue = ? WHERE id = ?',
+        [strVal, numValue, existingVal[0].id]
+      );
+    } else {
+      await pool.query(
+        'INSERT INTO t_component_field_values (componentId, fieldId, fieldValue, numValue) VALUES (?, ?, ?, ?)',
+        [componentId, fieldId, strVal, numValue]
+      );
+    }
+
+    res.json({
+      success: true,
+      deleted: false,
+      field: {
+        componentId,
+        fieldId,
+        fieldValue: strVal,
+        numValue,
+        fieldName: fieldDef.fieldName,
+        fieldLabel: fieldDef.fieldLabel,
+        fieldType: fieldDef.fieldType,
+        unit: fieldDef.unit,
+        options: fieldDef.options
+      }
+    });
+  } catch (error) {
+    console.error('Error updating component custom field:', error);
+    res.status(500).json({ error: 'Failed to update custom attribute', details: error.message });
   }
 });
 
@@ -1918,6 +2304,7 @@ router.delete('/:id', async (req, res) => {
       await conn.query('DELETE FROM t_busket WHERE componentId = ?', [componentId]);
       await conn.query('DELETE FROM t_warehouse WHERE componentId = ?', [componentId]);
       await conn.query('DELETE FROM t_orders WHERE componentId = ?', [componentId]);
+      await conn.query('DELETE FROM t_component_links WHERE componentId = ?', [componentId]);
       await conn.query('DELETE FROM t_production_items WHERE componentId = ?', [componentId]);
       await conn.query('DELETE FROM i_components WHERE ID = ?', [componentId]);
 
@@ -1938,6 +2325,180 @@ router.delete('/:id', async (req, res) => {
   } catch (error) {
     console.error('Error deleting component:', error);
     res.status(500).json({ error: 'Failed to delete component', details: error.message });
+  }
+});
+
+// GET /api/components/:id/links - list supplier links for a component
+router.get('/:id/links', async (req, res) => {
+  try {
+    const componentId = parseInt(req.params.id, 10);
+    if (isNaN(componentId)) {
+      return res.status(400).json({ error: 'Invalid component ID' });
+    }
+
+    const defaultCurrency = await currencyService.getDefaultCurrency();
+    const allRates = await currencyService.getAllRates();
+    const todayStr = new Date().toISOString().slice(0, 10);
+
+    const [rows] = await pool.query(`
+      SELECT id, componentId, supplier, price, currency, url, comment, createdAt
+      FROM t_component_links
+      WHERE componentId = ?
+      ORDER BY id DESC
+    `, [componentId]);
+
+    const links = (rows || []).map(l => {
+      const rawPrice = l.price != null ? Number(l.price) : 0;
+      const linkCurr = (l.currency || defaultCurrency).toUpperCase();
+      const rateInfo = currencyService.findNearestRate(allRates, linkCurr, defaultCurrency, todayStr);
+      const convertedPrice = Math.round(rawPrice * rateInfo.rate * 10000) / 10000;
+      return {
+        id: l.id,
+        componentId: l.componentId,
+        supplier: l.supplier || '',
+        price: rawPrice,
+        currency: linkCurr,
+        convertedPrice,
+        url: l.url || '',
+        comment: l.comment || '',
+        createdAt: l.createdAt
+      };
+    });
+
+    res.json(links);
+  } catch (error) {
+    console.error('Error fetching supplier links:', error);
+    res.status(500).json({ error: 'Failed to fetch supplier links', details: error.message });
+  }
+});
+
+// POST /api/components/:id/links - add a supplier link for a component
+router.post('/:id/links', async (req, res) => {
+  try {
+    const componentId = parseInt(req.params.id, 10);
+    if (isNaN(componentId)) {
+      return res.status(400).json({ error: 'Invalid component ID' });
+    }
+
+    const { supplier, price = 0, currency, url = '', comment = '' } = req.body;
+    if (!supplier || !String(supplier).trim()) {
+      return res.status(400).json({ error: 'Supplier name is required' });
+    }
+
+    const defaultCurrency = await currencyService.getDefaultCurrency();
+    const linkCurrency = (currency && currencyService.SUPPORTED_CURRENCIES.includes(String(currency).toUpperCase().trim()))
+      ? String(currency).toUpperCase().trim()
+      : defaultCurrency;
+    const parsedPrice = Math.max(0, parseFloat(price) || 0);
+
+    const [result] = await pool.query(
+      `INSERT INTO t_component_links (componentId, supplier, price, currency, url, comment)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        componentId,
+        String(supplier).trim(),
+        parsedPrice,
+        linkCurrency,
+        url ? String(url).trim() : '',
+        comment ? String(comment).trim() : ''
+      ]
+    );
+
+    const allRates = await currencyService.getAllRates();
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const rateInfo = currencyService.findNearestRate(allRates, linkCurrency, defaultCurrency, todayStr);
+    const convertedPrice = Math.round(parsedPrice * rateInfo.rate * 10000) / 10000;
+
+    res.status(201).json({
+      id: result.insertId,
+      componentId,
+      supplier: String(supplier).trim(),
+      price: parsedPrice,
+      currency: linkCurrency,
+      convertedPrice,
+      url: url ? String(url).trim() : '',
+      comment: comment ? String(comment).trim() : ''
+    });
+  } catch (error) {
+    console.error('Error creating supplier link:', error);
+    res.status(500).json({ error: 'Failed to create supplier link', details: error.message });
+  }
+});
+
+// PUT /api/components/:id/links/:linkId - update a supplier link
+router.put('/:id/links/:linkId', async (req, res) => {
+  try {
+    const componentId = parseInt(req.params.id, 10);
+    const linkId = parseInt(req.params.linkId, 10);
+    if (isNaN(componentId) || isNaN(linkId)) {
+      return res.status(400).json({ error: 'Invalid ID' });
+    }
+
+    const { supplier, price = 0, currency, url = '', comment = '' } = req.body;
+    if (!supplier || !String(supplier).trim()) {
+      return res.status(400).json({ error: 'Supplier name is required' });
+    }
+
+    const defaultCurrency = await currencyService.getDefaultCurrency();
+    const linkCurrency = (currency && currencyService.SUPPORTED_CURRENCIES.includes(String(currency).toUpperCase().trim()))
+      ? String(currency).toUpperCase().trim()
+      : defaultCurrency;
+    const parsedPrice = Math.max(0, parseFloat(price) || 0);
+
+    await pool.query(
+      `UPDATE t_component_links
+       SET supplier = ?, price = ?, currency = ?, url = ?, comment = ?
+       WHERE id = ? AND componentId = ?`,
+      [
+        String(supplier).trim(),
+        parsedPrice,
+        linkCurrency,
+        url ? String(url).trim() : '',
+        comment ? String(comment).trim() : '',
+        linkId,
+        componentId
+      ]
+    );
+
+    const allRates = await currencyService.getAllRates();
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const rateInfo = currencyService.findNearestRate(allRates, linkCurrency, defaultCurrency, todayStr);
+    const convertedPrice = Math.round(parsedPrice * rateInfo.rate * 10000) / 10000;
+
+    res.json({
+      id: linkId,
+      componentId,
+      supplier: String(supplier).trim(),
+      price: parsedPrice,
+      currency: linkCurrency,
+      convertedPrice,
+      url: url ? String(url).trim() : '',
+      comment: comment ? String(comment).trim() : ''
+    });
+  } catch (error) {
+    console.error('Error updating supplier link:', error);
+    res.status(500).json({ error: 'Failed to update supplier link', details: error.message });
+  }
+});
+
+// DELETE /api/components/:id/links/:linkId - delete a supplier link
+router.delete('/:id/links/:linkId', async (req, res) => {
+  try {
+    const componentId = parseInt(req.params.id, 10);
+    const linkId = parseInt(req.params.linkId, 10);
+    if (isNaN(componentId) || isNaN(linkId)) {
+      return res.status(400).json({ error: 'Invalid ID' });
+    }
+
+    await pool.query(
+      'DELETE FROM t_component_links WHERE id = ? AND componentId = ?',
+      [linkId, componentId]
+    );
+
+    res.json({ success: true, id: linkId, componentId });
+  } catch (error) {
+    console.error('Error deleting supplier link:', error);
+    res.status(500).json({ error: 'Failed to delete supplier link', details: error.message });
   }
 });
 

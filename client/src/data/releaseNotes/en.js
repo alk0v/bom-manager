@@ -1,8 +1,194 @@
 export const releasesEn = [
   {
+    version: '0.4.1',
+    date: '2026-11-30',
+    isCurrent: true,
+    summary: 'Version 0.4.1 fixes issues when opening and editing category-specific custom parameters and package associations in the Categories Dictionary.',
+    features: [
+      {
+        icon: 'mdi-package-variant-closed-check',
+        color: 'primary',
+        title: 'Category Package Loading Fix',
+        description: 'Added the missing category packages endpoint so opening a category editor loads associated packages and custom fields cleanly without 404 errors.'
+      },
+      {
+        icon: 'mdi-tune-variant',
+        color: 'teal',
+        title: 'Custom Parameter Options Editing Fix',
+        description: 'Normalized select-type custom field options between array and comma-separated string formats when opening and saving in the field editor, preventing save errors.'
+      }
+    ]
+  },
+  {
+    version: '0.4.0',
+    date: '2026-11-29',
+    isCurrent: false,
+    summary: 'Version 0.4.0 introduces thermal label printing for electronic components targeting Zebra QLn220 (24×14 mm), complete with a live preview, batch print queue, and a visual cell-based template editor.',
+    features: [
+      {
+        icon: 'mdi-printer-pos-outline',
+        color: 'primary',
+        title: 'Thermal Label Printing (Zebra QLn220, 24×14 mm)',
+        description: 'Added browser-based thermal label printing for components using an isolated print stylesheet calibrated for 24×14 mm labels at 203 DPI on Zebra QLn220 printers.'
+      },
+      {
+        icon: 'mdi-view-dashboard-edit-outline',
+        color: 'teal',
+        title: 'Visual Template & Cell Layout Editor',
+        description: 'Customize text-only label templates across 4 cell layouts: 1×1, 2×1, 1+2 (wide top cell + 2 half-wide bottom cells), and 2×2. Click any cell to assign component fields (Part Name, Package, Marking, Description, Category, Vendor, Mount Type, Pins, Specifications, Stock, ID, or Custom Text) and configure font size, bold, monospace, alignment, dividers, and outer border.'
+      },
+      {
+        icon: 'mdi-content-save-cog-outline',
+        color: 'indigo',
+        title: 'Saved Templates & Live Preview',
+        description: 'Includes 4 built-in default templates with support for saving changes, creating custom templates, deleting custom templates, restoring defaults, and previewing scaled labels in real time before printing.'
+      },
+      {
+        icon: 'mdi-printer-outline',
+        color: 'amber-darken-3',
+        title: 'Single & Batch Component Printing',
+        description: 'Print labels directly from the Components table, Gallery cards, bulk selection bar, or Component Details modal, with a print queue for toggling individual items and setting copy counts.'
+      }
+    ]
+  },
+  {
+    version: '0.3.9',
+    date: '2026-11-29',
+    isCurrent: false,
+    summary: 'Version 0.3.9 introduces Vendors & Manufacturers tracking and Component Compatibility Groups across both MySQL and SQLite, allowing you to manage identical compatible parts from different vendors with independent stock, datasheets, and order histories.',
+    features: [
+      {
+        icon: 'mdi-factory',
+        color: 'amber-darken-3',
+        title: 'Vendors & Manufacturers Dictionary',
+        description: 'Added a dedicated Vendors dictionary (/dictionaries/vendors) to manage component manufacturers (e.g., Nichicon, Rubycon, Yageo, Texas Instruments) with website links, notes, and component counts.'
+      },
+      {
+        icon: 'mdi-swap-horizontal-circle-outline',
+        color: 'primary',
+        title: 'Component Compatibility Groups',
+        description: 'Link functionally identical components from different vendors via Compatibility Groups. Compatible variants are surfaced automatically in the Components catalog, Component Details modal, and Project BOM responses.'
+      },
+      {
+        icon: 'mdi-content-copy',
+        color: 'teal',
+        title: 'Quick Vendor & Group Assignment',
+        description: 'Assign or quick-create Vendors and Compatibility Groups directly inside the Create/Edit Component dialog. Cloning a component preserves its compatibility group so adding another vendor variant takes seconds.'
+      },
+      {
+        icon: 'mdi-database-sync-outline',
+        color: 'indigo',
+        title: 'Dual MySQL & SQLite Schema Support',
+        description: 'Automatic schema creation and migration for i_vendors, i_component_groups, and i_components (vendor_id, group_id) across both MySQL and SQLite backends.'
+      },
+      {
+        icon: 'mdi-file-delimited-outline',
+        color: 'slate-700',
+        title: 'CSV Component Import Column Mapping Fix',
+        description: 'Fixed an issue in CSV component import where shortDescription values were also placed into the description field when shortDescription appeared before description (as in the CSV template). Header matching now prioritizes exact matches and prevents reusing already-matched columns.'
+      }
+    ]
+  },
+  {
+    version: '0.3.8',
+    date: '2026-11-15',
+    isCurrent: false,
+    summary: 'Version 0.3.8 introduces a Gallery view mode and 1-click quick-filtering for Category and Package chips in the Components catalog, package footprint preview modals with vertically aligned preview icons, fixes package footprint drawing uploads in the Packages dictionary modal window, and improves quick-pickup options from saved supplier links and previous orders in the purchase confirmation dialog.',
+    features: [
+      {
+        icon: 'mdi-view-grid-outline',
+        color: 'primary',
+        title: 'Components Gallery View Mode',
+        description: 'Toggle between Table View and Gallery Mode in the Components catalog. Gallery cards display component photos with hover zoom & lightbox, stock status and shortage badges, marking and datasheet links, specifications chips, inline stock editing, and full component actions.'
+      },
+      {
+        icon: 'mdi-filter-outline',
+        color: 'teal',
+        title: 'Clickable Category & Package Quick Filters',
+        description: 'Category and Package chips in the Components table and gallery cards are now interactive. Clicking any chip immediately filters the catalog by that category or package, with filter clearing easily managed in the header toolbar.'
+      },
+      {
+        icon: 'mdi-eye-outline',
+        color: 'indigo',
+        title: 'Package Footprint Preview Modal',
+        description: 'Added a dedicated footprint preview icon positioned right before the package chip. Vertically aligns down table rows and provides instant access to package details, technical drawings, pinout layouts, and mount technology.'
+      },
+      {
+        icon: 'mdi-package-variant-closed',
+        color: 'slate-700',
+        title: 'Package Footprint Drawing Upload Fix',
+        description: 'Resolved an issue where uploading footprint drawings or photos in the New / Edit Package modal failed with "Unexpected file field". Corrected parameter order and made the media upload API client resilient against transposed parameters.'
+      },
+      {
+        icon: 'mdi-lightning-bolt-outline',
+        color: 'amber-darken-3',
+        title: 'Enhanced Purchase Quick-Pickup',
+        description: 'Refined the purchase confirmation dialog with quick-pickup chips and table entries for saved supplier links ("Where to Buy") and purchase history, allowing fast 1-click prefilling of supplier names, prices, currencies, and product URLs.'
+      }
+    ]
+  },
+  {
+    version: '0.3.7',
+    date: '2026-11-03',
+    isCurrent: false,
+    summary: 'Version 0.3.7 introduces Component Supplier Links ("Where to Buy") for saving store URLs, unit prices, currencies, and notes per component without requiring a purchase order, adds 1-click order pre-filling from saved supplier links, and improves the Component Details modal layout to prevent action button clipping.',
+    features: [
+      {
+        icon: 'mdi-store-outline',
+        color: 'primary',
+        title: 'Component Supplier Links ("Where to Buy")',
+        description: 'Save multiple supplier purchase links (Supplier Name, Unit Price, Currency, Product URL, and Comment/Notes) directly in the Purchases & Pricing tab of any component, even before recording an order. Stored in the new t_component_links table across MySQL and SQLite.'
+      },
+      {
+        icon: 'mdi-cash-plus',
+        color: 'teal',
+        title: 'Quick Pickup in Purchase Dialog (Where to Buy & Past Orders)',
+        description: 'The "Confirm Purchase & Create Order" dialog now automatically displays interactive quick-pickup chips for any saved "Where to Buy" supplier links and previous purchases of that component, pre-filling unit price, currency, product URL, and notes in 1 click.'
+      },
+      {
+        icon: 'mdi-file-pdf-box',
+        color: 'indigo',
+        title: 'Component Details Modal & Datasheet Button Layout Fix',
+        description: 'Expanded the Component Details modal width and restructured footer action button groups with responsive wrapping so the Open Datasheet button and action controls never clip across English and Ukrainian locales.'
+      }
+    ]
+  },
+  {
+    version: '0.3.6',
+    date: '2026-11-02',
+    isCurrent: false,
+    summary: 'Version 0.3.6 introduces complete Component & Package ZIP Export/Import workflows with smart catalog matching, a 3-step interactive component and footprint mapping wizard, full media bundling (photos, datasheets, package drawings), and clickable component photo previews across the Components table.',
+    features: [
+      {
+        icon: 'mdi-export',
+        color: 'primary',
+        title: 'Component Export to Portable ZIP Archive',
+        description: 'Export selected components from the bulk actions bar or individual components from the Component Details modal into a portable ZIP archive containing manifest.json, custom category specifications (t_component_field_values), warehouse stock distributions, component photos, PDF datasheets, and package drawings.'
+      },
+      {
+        icon: 'mdi-database-import-outline',
+        color: 'teal',
+        title: '3-Step Smart Component & Package Import Wizard',
+        description: 'Import component archives (.zip or .json) via a guided 3-step workflow: (1) Upload archive, (2) Pick & map components with smart matching against existing catalog entries by part name, footprint, or marking code, and (3) Match or create packages used by the selected components.'
+      },
+      {
+        icon: 'mdi-link-variant',
+        color: 'indigo',
+        title: 'Interactive Existing Component & Footprint Mapping',
+        description: 'Automatically detects "Exact match", "Suggested match", and "New component" statuses. Easily map imported entries to any existing database component or package via searchable autocomplete selectors, or create them as new catalog records with optional stock quantity import.'
+      },
+      {
+        icon: 'mdi-image-search-outline',
+        color: 'amber-darken-3',
+        title: 'Clickable Component Photo Previews & Archive Lightbox',
+        description: 'Component thumbnails in the Components table (/components) and inside the Import Wizard are now interactive with hover zoom effects, opening full-resolution previews in the Media Lightbox dialog.'
+      }
+    ]
+  },
+  {
     version: '0.3.5',
     date: '2026-11-02',
-    isCurrent: true,
+    isCurrent: false,
     summary: 'Version 0.3.5 introduces complete Package & Footprint Export/Import workflows with technical drawing image bundling, adds an interactive Gallery Mode with full-size lightbox previews, enables sortable table columns across the Packages dictionary, and resolves media URL pathing.',
     features: [
       {

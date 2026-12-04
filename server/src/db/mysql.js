@@ -269,6 +269,77 @@ async function ensureTables() {
       }
       console.log('[Database:MySQL] Seeded initial tags in t_tags.');
     }
+
+    // Ensure t_component_links table exists for component supplier links / where to buy
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS t_component_links (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        componentId INT NOT NULL,
+        supplier VARCHAR(200) NOT NULL,
+        price FLOAT DEFAULT 0,
+        currency VARCHAR(10) NOT NULL DEFAULT 'USD',
+        url VARCHAR(500) DEFAULT '',
+        comment VARCHAR(500) DEFAULT '',
+        createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_cl_comp (componentId)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `);
+    console.log('[Database:MySQL] Verified table "t_component_links" exists.');
+
+    // Ensure i_vendors and i_component_groups tables exist
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS i_vendors (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(100) NOT NULL UNIQUE,
+        website VARCHAR(255) DEFAULT NULL,
+        notes VARCHAR(500) DEFAULT NULL,
+        createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_vendor_name (name)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `);
+    console.log('[Database:MySQL] Verified table "i_vendors" exists.');
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS i_component_groups (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(150) NOT NULL UNIQUE,
+        notes VARCHAR(500) DEFAULT NULL,
+        createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_comp_grp_name (name)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `);
+    console.log('[Database:MySQL] Verified table "i_component_groups" exists.');
+
+    // Ensure vendor_id and group_id columns in i_components
+    const [vendorCols] = await pool.query("SHOW COLUMNS FROM i_components LIKE 'vendor_id'");
+    if (vendorCols.length === 0) {
+      await pool.query('ALTER TABLE i_components ADD COLUMN vendor_id INT NULL, ADD INDEX idx_comp_vendor (vendor_id)');
+      console.log('[Database:MySQL] Added "vendor_id" column to i_components.');
+    }
+
+    const [compGroupCols] = await pool.query("SHOW COLUMNS FROM i_components LIKE 'group_id'");
+    if (compGroupCols.length === 0) {
+      await pool.query('ALTER TABLE i_components ADD COLUMN group_id INT NULL, ADD INDEX idx_comp_group (group_id)');
+      console.log('[Database:MySQL] Added "group_id" column to i_components.');
+    }
+
+    // Ensure t_component_table_templates table exists
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS t_component_table_templates (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(120) NOT NULL UNIQUE,
+        description VARCHAR(300) DEFAULT NULL,
+        categoryId INT DEFAULT NULL,
+        isDefault TINYINT(1) NOT NULL DEFAULT 0,
+        actionsMode VARCHAR(20) NOT NULL DEFAULT 'inline',
+        columnsJson LONGTEXT NOT NULL,
+        createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_ctt_cat (categoryId),
+        INDEX idx_ctt_default (isDefault)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `);
+    console.log('[Database:MySQL] Verified table "t_component_table_templates" exists.');
   } catch (err) {
     console.warn('[Database:MySQL] Table verification note:', err.message);
   }

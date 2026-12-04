@@ -306,6 +306,63 @@
             </v-col>
           </v-row>
 
+          <!-- Vendor & Compatibility Group (hidden in bulk edit mode) -->
+          <v-row dense class="mb-1" v-if="!isBulkEdit">
+            <v-col cols="12" md="6">
+              <v-autocomplete
+                v-model="form.vendor_id"
+                :items="localVendors"
+                item-title="name"
+                item-value="id"
+                :label="t('dialogs.vendor')"
+                :placeholder="t('dialogs.vendorPlaceholder')"
+                density="compact"
+                variant="outlined"
+                rounded="lg"
+                prepend-inner-icon="mdi-factory"
+                clearable
+              >
+                <template #append>
+                  <v-btn
+                    icon="mdi-plus"
+                    size="x-small"
+                    variant="tonal"
+                    color="primary"
+                    :title="t('dialogs.createVendorTooltip')"
+                    @click="openQuickVendor"
+                  />
+                </template>
+              </v-autocomplete>
+            </v-col>
+
+            <v-col cols="12" md="6">
+              <v-autocomplete
+                v-model="form.group_id"
+                :items="localComponentGroups"
+                item-title="name"
+                item-value="id"
+                :label="t('dialogs.compatibilityGroup')"
+                :placeholder="t('dialogs.compatibilityGroupPlaceholder')"
+                density="compact"
+                variant="outlined"
+                rounded="lg"
+                prepend-inner-icon="mdi-swap-horizontal-circle-outline"
+                clearable
+              >
+                <template #append>
+                  <v-btn
+                    icon="mdi-plus"
+                    size="x-small"
+                    variant="tonal"
+                    color="primary"
+                    :title="t('dialogs.createCompatibilityGroupTooltip')"
+                    @click="openQuickCompGroup"
+                  />
+                </template>
+              </v-autocomplete>
+            </v-col>
+          </v-row>
+
           <!-- Package Preview Bar (hidden per user request)
           <div
             v-if="selectedPackageObj"
@@ -928,6 +985,69 @@
     </v-card>
   </v-dialog>
 
+  <!-- QUICK CREATE VENDOR DIALOG -->
+  <v-dialog v-model="showQuickVendor" max-width="420px" persistent>
+    <v-card class="rounded-lg border bg-white">
+      <v-card-title class="bg-slate-50 border-b px-4 py-3 text-subtitle-1 font-weight-bold text-slate-900">
+        {{ t('dictionaries.addVendor') }}
+      </v-card-title>
+      <v-card-text class="pa-4">
+        <v-alert v-if="quickVendorError" type="error" variant="tonal" density="compact" class="mb-3">
+          {{ quickVendorError }}
+        </v-alert>
+        <v-text-field
+          v-model="quickVendorName"
+          :label="t('dictionaries.vendorName') + ' *'"
+          variant="outlined"
+          density="compact"
+          rounded="lg"
+          autofocus
+          hide-details
+          @keyup.enter="saveQuickVendor"
+        />
+      </v-card-text>
+      <v-divider />
+      <v-card-actions class="pa-3 px-4 bg-slate-50 d-flex justify-end gap-2">
+        <v-btn variant="text" size="small" @click="showQuickVendor = false">{{ t('common.cancel') }}</v-btn>
+        <v-btn color="primary" variant="flat" size="small" class="font-weight-bold" :loading="quickVendorSaving" @click="saveQuickVendor">
+          {{ t('common.create') }}
+        </v-btn>
+      </v-card-actions>
+    </v-card>
+  </v-dialog>
+
+  <!-- QUICK CREATE COMPATIBILITY GROUP DIALOG -->
+  <v-dialog v-model="showQuickCompGroup" max-width="440px" persistent>
+    <v-card class="rounded-lg border bg-white">
+      <v-card-title class="bg-slate-50 border-b px-4 py-3 text-subtitle-1 font-weight-bold text-slate-900">
+        {{ t('dialogs.createCompatibilityGroup') }}
+      </v-card-title>
+      <v-card-text class="pa-4">
+        <v-alert v-if="quickCompGroupError" type="error" variant="tonal" density="compact" class="mb-3">
+          {{ quickCompGroupError }}
+        </v-alert>
+        <v-text-field
+          v-model="quickCompGroupName"
+          :label="t('dialogs.compatibilityGroupName') + ' *'"
+          :placeholder="t('dialogs.compatibilityGroupPlaceholder')"
+          variant="outlined"
+          density="compact"
+          rounded="lg"
+          autofocus
+          hide-details
+          @keyup.enter="saveQuickCompGroup"
+        />
+      </v-card-text>
+      <v-divider />
+      <v-card-actions class="pa-3 px-4 bg-slate-50 d-flex justify-end gap-2">
+        <v-btn variant="text" size="small" @click="showQuickCompGroup = false">{{ t('common.cancel') }}</v-btn>
+        <v-btn color="primary" variant="flat" size="small" class="font-weight-bold" :loading="quickCompGroupSaving" @click="saveQuickCompGroup">
+          {{ t('common.create') }}
+        </v-btn>
+      </v-card-actions>
+    </v-card>
+  </v-dialog>
+
   <!-- CATEGORY FIELD MAPPING & MIGRATION DIALOG -->
   <CategoryFieldMappingDialog
     v-model="showFieldMappingDialog"
@@ -1240,6 +1360,8 @@ const initialForm = () => ({
   component: '',
   category_id: null,
   package_id: null,
+  vendor_id: null,
+  group_id: null,
   marking: '',
   shortDescription: '',
   description: '',
@@ -1264,6 +1386,83 @@ const rules = {
 // Local catalog state with props sync
 const localCategories = ref([]);
 const localPackages = ref([]);
+const localVendors = ref([]);
+const localComponentGroups = ref([]);
+
+const showQuickVendor = ref(false);
+const quickVendorName = ref('');
+const quickVendorSaving = ref(false);
+const quickVendorError = ref('');
+
+const showQuickCompGroup = ref(false);
+const quickCompGroupName = ref('');
+const quickCompGroupSaving = ref(false);
+const quickCompGroupError = ref('');
+
+const loadVendorsAndGroups = async () => {
+  try {
+    const [vendorsData, groupsData] = await Promise.all([
+      api.getVendors(),
+      api.getComponentGroups()
+    ]);
+    localVendors.value = vendorsData || [];
+    localComponentGroups.value = groupsData || [];
+  } catch (err) {
+    console.warn('Failed to load vendors / compatibility groups:', err);
+  }
+};
+
+const openQuickVendor = () => {
+  quickVendorName.value = '';
+  quickVendorError.value = '';
+  showQuickVendor.value = true;
+};
+
+const saveQuickVendor = async () => {
+  const name = quickVendorName.value.trim();
+  if (!name) {
+    quickVendorError.value = t('dictionaries.vendorNameRequired');
+    return;
+  }
+  quickVendorSaving.value = true;
+  quickVendorError.value = '';
+  try {
+    const created = await api.createVendor({ name });
+    localVendors.value = await api.getVendors();
+    form.vendor_id = created.id;
+    showQuickVendor.value = false;
+  } catch (err) {
+    quickVendorError.value = err.response?.data?.error || err.message;
+  } finally {
+    quickVendorSaving.value = false;
+  }
+};
+
+const openQuickCompGroup = () => {
+  quickCompGroupName.value = form.component ? `${form.component} (Compatible)` : '';
+  quickCompGroupError.value = '';
+  showQuickCompGroup.value = true;
+};
+
+const saveQuickCompGroup = async () => {
+  const name = quickCompGroupName.value.trim();
+  if (!name) {
+    quickCompGroupError.value = t('dialogs.compatibilityGroupNameRequired');
+    return;
+  }
+  quickCompGroupSaving.value = true;
+  quickCompGroupError.value = '';
+  try {
+    const created = await api.createComponentGroup({ name });
+    localComponentGroups.value = await api.getComponentGroups();
+    form.group_id = created.id;
+    showQuickCompGroup.value = false;
+  } catch (err) {
+    quickCompGroupError.value = err.response?.data?.error || err.message;
+  } finally {
+    quickCompGroupSaving.value = false;
+  }
+};
 
 watch(() => props.categories, (cats) => {
   if (cats && cats.length > 0) {
@@ -1615,6 +1814,8 @@ const applyInitialDataOrDefaults = async () => {
     form.category_id = source.category_id ? Number(source.category_id) : null;
     previousCategoryId.value = form.category_id;
     form.package_id = source.package_id ? Number(source.package_id) : null;
+    form.vendor_id = source.vendor_id ? Number(source.vendor_id) : null;
+    form.group_id = source.group_id ? Number(source.group_id) : null;
     form.shortDescription = source.shortDescription || '';
     form.description = source.description || '';
     form.qty = source.qty !== undefined && source.qty !== null ? source.qty : 0;
@@ -1659,6 +1860,7 @@ watch(() => props.modelValue, (isOpen) => {
     isCloning.value = props.isClone;
     clonedSourceName.value = props.isClone ? (props.component?.component || '') : '';
     loadStorages();
+    loadVendorsAndGroups();
     applyInitialDataOrDefaults();
     if (props.isClone && form.component && clonedSourceName.value && form.component === clonedSourceName.value && !form.component.endsWith('(Copy)')) {
       form.component = `${form.component} (Copy)`;
@@ -1843,6 +2045,8 @@ const proceedSave = async (fromConfirmation = false) => {
       component: form.component.trim(),
       category_id: form.category_id,
       package_id: form.package_id || 28,
+      vendor_id: form.vendor_id || null,
+      group_id: form.group_id || null,
       marking: form.marking ? form.marking.trim() : '',
       shortDescription: form.shortDescription ? form.shortDescription.trim() : '',
       description: form.description ? form.description.trim() : '',
@@ -1857,6 +2061,8 @@ const proceedSave = async (fromConfirmation = false) => {
     const source = props.component || props.initialData;
     const categoryName = availableCategories.value.find(c => Number(c.ID || c.id) === Number(payload.category_id))?.category || '';
     const packageObj = availablePackages.value.find(p => Number(p.ID || p.id) === Number(payload.package_id));
+    const vendorObj = localVendors.value.find(v => Number(v.id) === Number(payload.vendor_id));
+    const compGroupObj = localComponentGroups.value.find(g => Number(g.id) === Number(payload.group_id));
 
     if (isEditMode.value && source) {
       const compId = Number(source.ID || source.id);
@@ -1869,7 +2075,9 @@ const proceedSave = async (fromConfirmation = false) => {
         id: compId,
         category: categoryName,
         package: packageObj?.package || '',
-        isSmd: packageObj?.isSmd ?? null
+        isSmd: packageObj?.isSmd ?? null,
+        vendorName: vendorObj?.name || null,
+        compatibilityGroupName: compGroupObj?.name || null
       };
 
       emit('updated', normalizedComp);
@@ -1885,7 +2093,9 @@ const proceedSave = async (fromConfirmation = false) => {
         id: compId,
         category: categoryName,
         package: packageObj?.package || '',
-        isSmd: packageObj?.isSmd ?? null
+        isSmd: packageObj?.isSmd ?? null,
+        vendorName: vendorObj?.name || null,
+        compatibilityGroupName: compGroupObj?.name || null
       };
 
       emit('created', normalizedComp);

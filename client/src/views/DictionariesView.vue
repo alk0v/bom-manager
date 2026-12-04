@@ -114,6 +114,18 @@ const dictionaryItems = computed(() => [
       t('dictionaries.tagSmdTht'),
       t('dictionaries.tagDrawings')
     ]
+  },
+  {
+    title: t('dictionaries.vendorsTitle'),
+    description: t('dictionaries.vendorsDesc'),
+    icon: 'mdi-factory',
+    avatarColor: 'amber-darken-3',
+    route: '/dictionaries/vendors',
+    btnText: t('dictionaries.openVendors'),
+    tags: [
+      t('dictionaries.tagManufacturers'),
+      t('dictionaries.tagEquivalents')
+    ]
   }
 ]);
 </script>

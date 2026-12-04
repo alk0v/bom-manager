@@ -270,4 +270,252 @@ router.post('/currencies/recalculate', async (req, res) => {
   }
 });
 
+// ==========================================
+// COMPONENT TABLE TEMPLATES CRUD
+// ==========================================
+
+function sanitizeColumns(columns) {
+  if (!Array.isArray(columns)) return [];
+  const seen = new Set();
+  const result = [];
+  for (const col of columns) {
+    if (!col || typeof col !== 'object') continue;
+    const type = col.type === 'custom' ? 'custom' : 'standard';
+    const fieldId = type === 'custom' && col.fieldId !== undefined && col.fieldId !== null
+      ? parseInt(col.fieldId, 10)
+      : null;
+    if (type === 'custom' && (!fieldId || isNaN(fieldId))) continue;
+
+    const key = type === 'custom' ? `custom:${fieldId}` : String(col.key || '').trim();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+
+    const parsedWidth = col.width !== undefined && col.width !== null && col.width !== ''
+      ? parseInt(col.width, 10)
+      : null;
+
+    result.push({
+      key,
+      type,
+      fieldId,
+      visible: col.visible !== false,
+      editable: !!col.editable,
+      width: parsedWidth && !isNaN(parsedWidth) && parsedWidth > 0 ? parsedWidth : null
+    });
+  }
+  return result;
+}
+
+function normalizeTemplateRow(row) {
+  let columns = [];
+  try {
+    const parsed = typeof row.columnsJson === 'string' ? JSON.parse(row.columnsJson) : row.columnsJson;
+    if (Array.isArray(parsed)) {
+      columns = sanitizeColumns(parsed);
+    }
+  } catch (e) {
+    columns = [];
+  }
+  return {
+    id: Number(row.id),
+    name: row.name,
+    description: row.description || '',
+    categoryId: row.categoryId !== null && row.categoryId !== undefined ? Number(row.categoryId) : null,
+    isDefault: Boolean(Number(row.isDefault)),
+    actionsMode: row.actionsMode === 'compact' ? 'compact' : 'inline',
+    columns,
+    createdAt: row.createdAt || null,
+    updatedAt: row.updatedAt || null
+  };
+}
+
+// GET /api/settings/component-table-templates
+router.get('/component-table-templates', async (req, res) => {
+  try {
+    const [rows] = await pool.query(
+      'SELECT * FROM t_component_table_templates ORDER BY isDefault DESC, name ASC'
+    );
+    res.json((rows || []).map(normalizeTemplateRow));
+  } catch (error) {
+    console.error('Error fetching component table templates:', error);
+    res.status(500).json({ error: 'Failed to fetch component table templates', details: error.message });
+  }
+});
+
+// POST /api/settings/component-table-templates
+router.post('/component-table-templates', async (req, res) => {
+  try {
+    const {
+      name,
+      description = null,
+      categoryId = null,
+      isDefault = false,
+      actionsMode = 'inline',
+      columns = []
+    } = req.body || {};
+
+    const trimmedName = typeof name === 'string' ? name.trim() : '';
+    if (!trimmedName) {
+      return res.status(400).json({ error: 'Template name is required' });
+    }
+
+    const sanitizedCols = sanitizeColumns(columns);
+    if (sanitizedCols.length === 0) {
+      return res.status(400).json({ error: 'At least one column is required' });
+    }
+
+    const [existing] = await pool.query(
+      'SELECT id FROM t_component_table_templates WHERE LOWER(name) = LOWER(?)',
+      [trimmedName]
+    );
+    if (existing.length > 0) {
+      return res.status(400).json({ error: 'A template with this name already exists' });
+    }
+
+    const parsedCatId = categoryId !== null && categoryId !== undefined && categoryId !== ''
+      ? parseInt(categoryId, 10)
+      : null;
+    const validCatId = parsedCatId && !isNaN(parsedCatId) ? parsedCatId : null;
+    const defaultFlag = isDefault ? 1 : 0;
+    const mode = actionsMode === 'compact' ? 'compact' : 'inline';
+    const descVal = description ? String(description).trim() : null;
+    const colsJson = JSON.stringify(sanitizedCols);
+
+    if (defaultFlag === 1) {
+      await pool.query('UPDATE t_component_table_templates SET isDefault = 0');
+    }
+
+    const [result] = await pool.query(
+      `INSERT INTO t_component_table_templates (name, description, categoryId, isDefault, actionsMode, columnsJson)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [trimmedName, descVal, validCatId, defaultFlag, mode, colsJson]
+    );
+
+    const [createdRows] = await pool.query(
+      'SELECT * FROM t_component_table_templates WHERE id = ?',
+      [result.insertId]
+    );
+    res.status(201).json(normalizeTemplateRow(createdRows[0]));
+  } catch (error) {
+    console.error('Error creating component table template:', error);
+    res.status(500).json({ error: 'Failed to create component table template', details: error.message });
+  }
+});
+
+// PUT /api/settings/component-table-templates/:id
+router.put('/component-table-templates/:id', async (req, res) => {
+  try {
+    const templateId = parseInt(req.params.id, 10);
+    if (isNaN(templateId)) {
+      return res.status(400).json({ error: 'Invalid template ID' });
+    }
+
+    const {
+      name,
+      description = null,
+      categoryId = null,
+      isDefault = false,
+      actionsMode = 'inline',
+      columns = []
+    } = req.body || {};
+
+    const trimmedName = typeof name === 'string' ? name.trim() : '';
+    if (!trimmedName) {
+      return res.status(400).json({ error: 'Template name is required' });
+    }
+
+    const sanitizedCols = sanitizeColumns(columns);
+    if (sanitizedCols.length === 0) {
+      return res.status(400).json({ error: 'At least one column is required' });
+    }
+
+    const [existingSelf] = await pool.query(
+      'SELECT id FROM t_component_table_templates WHERE id = ?',
+      [templateId]
+    );
+    if (existingSelf.length === 0) {
+      return res.status(404).json({ error: 'Template not found' });
+    }
+
+    const [dupRows] = await pool.query(
+      'SELECT id FROM t_component_table_templates WHERE LOWER(name) = LOWER(?) AND id != ?',
+      [trimmedName, templateId]
+    );
+    if (dupRows.length > 0) {
+      return res.status(400).json({ error: 'Another template with this name already exists' });
+    }
+
+    const parsedCatId = categoryId !== null && categoryId !== undefined && categoryId !== ''
+      ? parseInt(categoryId, 10)
+      : null;
+    const validCatId = parsedCatId && !isNaN(parsedCatId) ? parsedCatId : null;
+    const defaultFlag = isDefault ? 1 : 0;
+    const mode = actionsMode === 'compact' ? 'compact' : 'inline';
+    const descVal = description ? String(description).trim() : null;
+    const colsJson = JSON.stringify(sanitizedCols);
+
+    if (defaultFlag === 1) {
+      await pool.query('UPDATE t_component_table_templates SET isDefault = 0 WHERE id != ?', [templateId]);
+    }
+
+    await pool.query(
+      `UPDATE t_component_table_templates
+       SET name = ?, description = ?, categoryId = ?, isDefault = ?, actionsMode = ?, columnsJson = ?, updatedAt = NOW()
+       WHERE id = ?`,
+      [trimmedName, descVal, validCatId, defaultFlag, mode, colsJson, templateId]
+    );
+
+    const [updatedRows] = await pool.query(
+      'SELECT * FROM t_component_table_templates WHERE id = ?',
+      [templateId]
+    );
+    res.json(normalizeTemplateRow(updatedRows[0]));
+  } catch (error) {
+    console.error('Error updating component table template:', error);
+    res.status(500).json({ error: 'Failed to update component table template', details: error.message });
+  }
+});
+
+// PATCH /api/settings/component-table-templates/:id/default
+router.patch('/component-table-templates/:id/default', async (req, res) => {
+  try {
+    const templateId = parseInt(req.params.id, 10);
+    if (isNaN(templateId)) {
+      return res.status(400).json({ error: 'Invalid template ID' });
+    }
+
+    const [existing] = await pool.query(
+      'SELECT id FROM t_component_table_templates WHERE id = ?',
+      [templateId]
+    );
+    if (existing.length === 0) {
+      return res.status(404).json({ error: 'Template not found' });
+    }
+
+    await pool.query('UPDATE t_component_table_templates SET isDefault = 0');
+    await pool.query('UPDATE t_component_table_templates SET isDefault = 1, updatedAt = NOW() WHERE id = ?', [templateId]);
+
+    res.json({ success: true, id: templateId });
+  } catch (error) {
+    console.error('Error setting default component table template:', error);
+    res.status(500).json({ error: 'Failed to set default template', details: error.message });
+  }
+});
+
+// DELETE /api/settings/component-table-templates/:id
+router.delete('/component-table-templates/:id', async (req, res) => {
+  try {
+    const templateId = parseInt(req.params.id, 10);
+    if (isNaN(templateId)) {
+      return res.status(400).json({ error: 'Invalid template ID' });
+    }
+
+    await pool.query('DELETE FROM t_component_table_templates WHERE id = ?', [templateId]);
+    res.json({ success: true, id: templateId });
+  } catch (error) {
+    console.error('Error deleting component table template:', error);
+    res.status(500).json({ error: 'Failed to delete component table template', details: error.message });
+  }
+});
+
 module.exports = router;
