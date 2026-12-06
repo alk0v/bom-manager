@@ -5,6 +5,7 @@ WORKDIR /app/client
 COPY client/package*.json ./
 RUN npm install
 
+COPY package.json /app/package.json
 COPY client/ ./
 RUN npm run build
 
@@ -21,6 +22,7 @@ ENV SQLITE_FILE=/app/data/bommanager.sqlite
 COPY server/package*.json ./server/
 RUN cd server && npm install --omit=dev
 
+COPY package.json ./
 COPY server/ ./server/
 COPY demo/ ./demo/
 COPY --from=build-client /app/client/dist ./client/dist
