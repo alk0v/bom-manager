@@ -86,9 +86,9 @@
           <td>
               <span
                 class="font-weight-medium file-name-text"
-                :class="{ 'cursor-pointer text-primary text-decoration-underline-hover': isImageFile(file), 'text-slate-900': !isImageFile(file) }"
+                :class="{ 'cursor-pointer text-primary text-decoration-underline-hover': isPreviewableFile(file), 'text-slate-900': !isPreviewableFile(file) }"
                 :title="file.originalName"
-                @click="isImageFile(file) ? openImageLightbox(file) : null"
+                @click="isPreviewableFile(file) ? openPreviewLightbox(file) : null"
               >
                 {{ file.originalName }}
               </span>
@@ -167,9 +167,24 @@
                   prepend-icon="mdi-eye-outline"
                   class="font-weight-bold me-1"
                   :title="t('projectFiles.viewImage')"
-                  @click="openImageLightbox(file)"
+                  @click="openPreviewLightbox(file)"
                 >
                   {{ t('projectFiles.viewImage') }}
+                </v-btn>
+              </template>
+
+              <!-- Special PDF Preview Action -->
+              <template v-else-if="isPdfFile(file)">
+                <v-btn
+                  size="small"
+                  variant="tonal"
+                  color="primary"
+                  prepend-icon="mdi-file-pdf-box"
+                  class="font-weight-bold me-1"
+                  :title="t('projectFiles.viewPdf')"
+                  @click="openPreviewLightbox(file)"
+                >
+                  {{ t('projectFiles.viewPdf') }}
                 </v-btn>
               </template>
 
@@ -323,12 +338,12 @@
       </v-card>
     </v-dialog>
 
-    <!-- Media Lightbox for Image Preview -->
+    <!-- Media Lightbox for Image & PDF Preview -->
     <MediaLightboxDialog
       v-model="lightbox.show"
       :src="lightbox.src"
       :title="lightbox.title"
-      type="attachment"
+      :type="lightbox.type"
     />
   </v-card>
 </template>
@@ -394,7 +409,7 @@ const currentTypeIcon = computed(() => {
 });
 
 const hasAnySpecialAction = computed(() => {
-  return files.value.some(f => f.fileType === 'ibom' || isImageFile(f));
+  return files.value.some(f => f.fileType === 'ibom' || isImageFile(f) || isPdfFile(f));
 });
 
 const uploadFileName = computed(() => {
@@ -410,17 +425,28 @@ function isImageFile(file) {
   return ['.png', '.jpg', '.jpeg', '.svg', '.webp', '.gif', '.bmp'].some(ext => name.endsWith(ext));
 }
 
+function isPdfFile(file) {
+  if (!file) return false;
+  if (file.mimeType === 'application/pdf') return true;
+  const name = (file.originalName || file.fileName || '').toLowerCase();
+  return name.endsWith('.pdf');
+}
+
+function isPreviewableFile(file) {
+  return isImageFile(file) || isPdfFile(file);
+}
+
 function getImageExt(filename) {
   if (!filename) return '';
   const match = filename.match(/\.([a-zA-Z0-9]+)$/);
   return match ? match[1].toUpperCase() : '';
 }
 
-function openImageLightbox(file) {
+function openPreviewLightbox(file) {
   if (!file) return;
   lightbox.src = file.url;
   lightbox.title = file.originalName || file.fileName;
-  lightbox.type = 'attachment';
+  lightbox.type = isPdfFile(file) ? 'pdf' : 'attachment';
   lightbox.show = true;
 }
 

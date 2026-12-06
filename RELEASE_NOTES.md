@@ -1,5 +1,16 @@
 # Release Notes - BOM Manager
 
+## Version 0.4.3 (December 2026) - Printable BOM Assembly Checklist & Inline PDF Viewer
+
+### Summary
+Version 0.4.3 adds a printable BOM assembly checklist for hardware builds and an inline PDF preview and viewer for project file attachments.
+
+### What's New
+- 🖨️ **Printable BOM Assembly Checklist**: Added a **Print** action to the Project BOM toolbar (in both the Project Detail page and BOM modal) that renders a clean, print-ready assembly checklist with checkboxes, part numbers, markings, packages, quantities, reference designators, shortage/analog notes, and an assembly sign-off footer.
+- 📄 **Inline PDF Preview & Viewer**: Added a "View PDF" action button and clickable filename preview for PDF attachments in Project Files, opening an embedded PDF viewer inside the lightbox modal.
+
+---
+
 ## Version 0.4.2 (December 2026) - Custom Label Sizes & Simplified Printing
 
 ### Summary

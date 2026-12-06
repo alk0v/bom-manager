@@ -202,6 +202,19 @@
           <div class="d-flex align-center gap-2">
             <v-btn
               color="primary"
+              variant="outlined"
+              prepend-icon="mdi-printer-outline"
+              size="small"
+              class="font-weight-bold"
+              :disabled="bomItems.length === 0"
+              :title="t('projectDetail.printChecklistTooltip')"
+              @click="printBomChecklist"
+            >
+              {{ t('projectDetail.printChecklist') }}
+            </v-btn>
+
+            <v-btn
+              color="primary"
               variant="tonal"
               prepend-icon="mdi-database-import-outline"
               size="small"
@@ -374,7 +387,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import api, { resolveMediaUrl } from '../services/api';
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 import MediaImage from '../components/MediaImage.vue';
 import MediaLightboxDialog from '../components/MediaLightboxDialog.vue';
 import AddComponentDialog from '../components/AddComponentDialog.vue';
@@ -386,6 +399,7 @@ import IbomImportDialog from '../components/IbomImportDialog.vue';
 import ComponentDetailsDialog from '../components/ComponentDetailsDialog.vue';
 import ProduceProjectDialog from '../components/ProduceProjectDialog.vue';
 import BomAnalogsDialog from '../components/BomAnalogsDialog.vue';
+import { executeBomChecklistPrint } from '../services/bomChecklistPrinting';
 import { formatCurrency, formatDate } from '../utils/formatters';
 
 const route = useRoute();
@@ -457,6 +471,13 @@ async function onBomImported(result) {
 
 async function onProduced() {
   await loadData();
+}
+
+function printBomChecklist() {
+  executeBomChecklistPrint(project.value, bomItems.value, {
+    t,
+    locale: locale.value
+  });
 }
 
 const lightbox = ref({

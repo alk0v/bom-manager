@@ -1,8 +1,28 @@
 export const releasesEn = [
   {
+    version: '0.4.3',
+    date: '2026-12-06',
+    isCurrent: true,
+    summary: 'Version 0.4.3 adds a printable BOM assembly checklist and an inline PDF preview and viewer for project file attachments.',
+    features: [
+      {
+        icon: 'mdi-printer-outline',
+        color: 'teal',
+        title: 'Printable BOM Assembly Checklist',
+        description: 'Added a Print action to the Project BOM toolbar (on both the Project Detail page and the BOM modal) that renders a clean, print-ready assembly checklist with checkboxes, part numbers, markings, packages, quantities, reference designators, shortage/analog notes, and an assembly sign-off footer.'
+      },
+      {
+        icon: 'mdi-file-pdf-box',
+        color: 'primary',
+        title: 'Inline PDF Preview & Viewer',
+        description: 'Added a "View PDF" action button and clickable filename preview for PDF attachments in Project Files, opening an embedded PDF viewer inside the lightbox modal with Open Original and Close controls.'
+      }
+    ]
+  },
+  {
     version: '0.4.2',
     date: '2026-12-05',
-    isCurrent: true,
+    isCurrent: false,
     summary: 'Version 0.4.2 simplifies component label printing by removing the redundant printer profile selector and adding support for creating custom label sizes.',
     features: [
       {

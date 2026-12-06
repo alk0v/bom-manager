@@ -191,7 +191,26 @@
     "partsPricedCount": "({priced} із {total} деталей з ціною)",
     "fullSize": "Повний розмір",
     "editBomItem": "Редагувати компонент BOM",
-    "purchasedDate": "Придбано: {date}"
+    "purchasedDate": "Придбано: {date}",
+    "printChecklist": "Друк",
+    "printChecklistTooltip": "Друкувати чек-лист збірки"
+  },
+  "bomChecklist": {
+    "title": "Чек-лист збірки",
+    "printedAt": "Надруковано",
+    "uniqueParts": "Позицій",
+    "totalPieces": "Всього деталей",
+    "colPart": "Компонент / Деталь",
+    "colPackage": "Корпус",
+    "colCategory": "Категорія",
+    "colQty": "К-сть",
+    "colDesignators": "Позиційні позначення / Примітки",
+    "marking": "Марк.",
+    "stock": "Склад",
+    "analogs": "Аналоги",
+    "assembledBy": "Зібрав",
+    "date": "Дата",
+    "tested": "Перевірено"
   },
   "projectFiles": {
     "title": "Файли та додатки проєкту",
@@ -211,6 +230,7 @@
     "viewIbom": "Переглянути iBOM",
     "importBom": "Імпортувати BOM",
     "viewImage": "Переглянути",
+    "viewPdf": "Переглянути PDF",
     "imagePreview": "Попередній перегляд",
     "attachModalTitle": "Прикріпити файл до проєкту",
     "selectFile": "Виберіть файл *",

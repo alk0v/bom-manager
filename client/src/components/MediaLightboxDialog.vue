@@ -1,19 +1,21 @@
 <template>
   <v-dialog
     v-model="isOpen"
-    width="auto"
+    :width="isPdf ? '90vw' : 'auto'"
     max-width="95vw"
     transition="dialog-transition"
   >
     <v-card
       v-if="isOpen"
       class="rounded-0 border bg-white overflow-hidden d-flex flex-column"
-      style="max-height: 92vh; max-width: 95vw;"
+      :style="isPdf ? 'height: 90vh; width: 90vw; max-width: 1200px;' : 'max-height: 92vh; max-width: 95vw;'"
     >
       <!-- Top Control Bar -->
       <v-card-title class="px-5 py-3 bg-slate-50 border-b d-flex align-center justify-space-between gap-3 flex-shrink-0">
         <div class="d-flex align-center gap-2 overflow-hidden">
-          <v-icon size="22" color="primary">mdi-image-outline</v-icon>
+          <v-icon size="22" :color="isPdf ? 'red-darken-2' : 'primary'">
+            {{ isPdf ? 'mdi-file-pdf-box' : 'mdi-image-outline' }}
+          </v-icon>
           <span class="text-subtitle-1 font-weight-bold text-slate-900 text-truncate font-mono">
             {{ title || src }}
           </span>
@@ -53,10 +55,20 @@
         </div>
       </v-card-title>
 
-      <!-- Fully visible image display area (never cropped, preserves exact aspect ratio) -->
-      <div class="pa-4 bg-slate-50 d-flex align-center justify-center flex-grow-1 overflow-hidden" style="min-height: 200px;">
+      <!-- Fully visible media display area (image or embedded PDF viewer) -->
+      <div
+        class="bg-slate-50 d-flex align-center justify-center flex-grow-1 overflow-hidden"
+        :class="isPdf ? 'pa-3' : 'pa-4'"
+        style="min-height: 200px;"
+      >
+        <iframe
+          v-if="resolvedUrl && isPdf"
+          :src="resolvedUrl"
+          :title="title || 'PDF Preview'"
+          class="lightbox-pdf"
+        />
         <img
-          v-if="resolvedUrl"
+          v-else-if="resolvedUrl"
           :src="resolvedUrl"
           :alt="title || 'Full size photo'"
           class="lightbox-img"
@@ -122,6 +134,12 @@ const isOpen = computed({
   set: (val) => emit('update:modelValue', val)
 });
 
+const isPdf = computed(() => {
+  if (props.type === 'pdf') return true;
+  const target = (props.src || props.title || '').split('?')[0].split('#')[0].toLowerCase();
+  return target.endsWith('.pdf');
+});
+
 const resolvedUrl = computed(() => {
   if (!props.src) return null;
   return resolveMediaUrl(props.type, props.src);
@@ -145,5 +163,15 @@ const close = () => {
   border: 1px solid #e2e8f0;
   box-shadow: 0 4px 20px rgba(15, 23, 42, 0.08);
   border-radius: 4px;
+}
+
+.lightbox-pdf {
+  width: 100%;
+  height: 100%;
+  min-height: 60vh;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.08);
+  border-radius: 4px;
+  background-color: #ffffff;
 }
 </style>

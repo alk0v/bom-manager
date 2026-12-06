@@ -191,7 +191,26 @@
     "partsPricedCount": "({priced} of {total} parts priced)",
     "fullSize": "Full Size",
     "editBomItem": "Edit BOM Item",
-    "purchasedDate": "Purchased: {date}"
+    "purchasedDate": "Purchased: {date}",
+    "printChecklist": "Print",
+    "printChecklistTooltip": "Print assembly checklist"
+  },
+  "bomChecklist": {
+    "title": "Assembly Checklist",
+    "printedAt": "Printed",
+    "uniqueParts": "Unique Parts",
+    "totalPieces": "Total Pieces",
+    "colPart": "Component / Part",
+    "colPackage": "Package",
+    "colCategory": "Category",
+    "colQty": "Qty",
+    "colDesignators": "Designators / Notes",
+    "marking": "Mark",
+    "stock": "Stock",
+    "analogs": "Analogs",
+    "assembledBy": "Assembled by",
+    "date": "Date",
+    "tested": "Tested"
   },
   "projectFiles": {
     "title": "Project Files & Attachments",
@@ -211,6 +230,7 @@
     "viewIbom": "View iBOM",
     "importBom": "Import BOM",
     "viewImage": "View Image",
+    "viewPdf": "View PDF",
     "imagePreview": "Image Preview",
     "attachModalTitle": "Attach File to Project",
     "selectFile": "Select file *",

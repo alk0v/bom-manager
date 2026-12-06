@@ -200,6 +200,19 @@
         <template #toolbar-actions>
           <v-btn
             color="primary"
+            variant="outlined"
+            prepend-icon="mdi-printer-outline"
+            size="small"
+            class="font-weight-bold"
+            :disabled="bomItems.length === 0"
+            :title="t('projectDetail.printChecklistTooltip')"
+            @click="printBomChecklist"
+          >
+            {{ t('projectDetail.printChecklist') }}
+          </v-btn>
+
+          <v-btn
+            color="primary"
             variant="flat"
             prepend-icon="mdi-plus"
             size="small"
@@ -320,6 +333,7 @@ import ProjectBomTable from './ProjectBomTable.vue';
 import ComponentDetailsDialog from './ComponentDetailsDialog.vue';
 import ProduceProjectDialog from './ProduceProjectDialog.vue';
 import BomAnalogsDialog from './BomAnalogsDialog.vue';
+import { executeBomChecklistPrint } from '../services/bomChecklistPrinting';
 import { formatCurrency } from '../utils/formatters';
 
 const props = defineProps({
@@ -345,7 +359,14 @@ const emit = defineEmits([
   'notify'
 ]);
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
+
+function printBomChecklist() {
+  executeBomChecklistPrint(props.project, bomItems.value, {
+    t,
+    locale: locale.value
+  });
+}
 
 const bomItems = ref([]);
 const loadingBom = ref(false);
