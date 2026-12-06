@@ -401,8 +401,8 @@
             <th
               class="text-left font-weight-bold"
               :style="{
-                width: hasAnyPendingOrders ? '120px' : '80px',
-                minWidth: hasAnyPendingOrders ? '120px' : '80px'
+                width: actionColWidth,
+                minWidth: actionColWidth
               }"
             >
               {{ t('shoppingList.colActions') }}
@@ -411,7 +411,7 @@
         </thead>
 
         <tbody>
-          <tr v-for="item in filteredItems" :key="item.id">
+          <tr v-for="item in filteredItems" :key="item.isComponentOrder ? 'order-' + item.id : 'basket-' + item.id">
             <!-- Photo Thumbnail (clickable) -->
             <td>
               <v-avatar
@@ -556,8 +556,8 @@
             <td
               class="text-left text-no-wrap"
               :style="{
-                width: hasAnyPendingOrders ? '120px' : '80px',
-                minWidth: hasAnyPendingOrders ? '120px' : '80px'
+                width: actionColWidth,
+                minWidth: actionColWidth
               }"
             >
               <div class="d-inline-flex align-center" style="gap: 2px;">
@@ -608,15 +608,30 @@
                   />
                 </template>
 
-                <!-- Slot 3: Remove from list (always aligned in 3rd slot) -->
-                <v-btn
-                  icon="mdi-delete-outline"
-                  size="small"
-                  color="error"
-                  variant="text"
-                  :title="t('shoppingList.removeFromList')"
-                  @click="removeItem(item)"
-                />
+                <!-- Slot 3: Remove from list (rendered ONLY when at least one item is not yet ordered) -->
+                <template v-if="hasAnyToBuyItems">
+                  <v-btn
+                    v-if="!item.orderId && item.activeOrderStatus !== 'pending'"
+                    icon="mdi-delete-outline"
+                    size="small"
+                    color="error"
+                    variant="text"
+                    :title="t('shoppingList.removeFromList')"
+                    @click="removeItem(item)"
+                  />
+                  <v-btn
+                    v-else
+                    icon="mdi-delete-outline"
+                    size="small"
+                    variant="text"
+                    disabled
+                    color="slate-300"
+                    class="opacity-25"
+                    tabindex="-1"
+                    aria-hidden="true"
+                    style="pointer-events: none;"
+                  />
+                </template>
               </div>
             </td>
           </tr>
@@ -926,6 +941,15 @@ const totalFilteredCost = computed(() => {
 
 const hasAnyPendingOrders = computed(() => {
   return filteredItems.value.some(item => !!item.orderId || item.activeOrderStatus === 'pending');
+});
+
+const hasAnyToBuyItems = computed(() => {
+  return filteredItems.value.some(item => !item.orderId && item.activeOrderStatus !== 'pending');
+});
+
+const actionColWidth = computed(() => {
+  const slots = 1 + (hasAnyPendingOrders.value ? 1 : 0) + (hasAnyToBuyItems.value ? 1 : 0);
+  return `${slots * 40}px`;
 });
 
 // Load shopping list from API

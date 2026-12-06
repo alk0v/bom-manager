@@ -18,10 +18,10 @@ router.get('/', async (req, res) => {
             SELECT 1 FROM t_bom b_proj 
             WHERE b_proj.projectId = ? 
               AND (
-                b_proj.componentId = b.componentId 
+                b_proj.componentId = src.componentId 
                 OR EXISTS (
                   SELECT 1 FROM t_bom_substitutes s_proj 
-                  WHERE s_proj.bomId = b_proj.id AND s_proj.componentId = b.componentId
+                  WHERE s_proj.bomId = b_proj.id AND s_proj.componentId = src.componentId
                 )
               )
           )
@@ -32,21 +32,22 @@ router.get('/', async (req, res) => {
 
     const query = `
       SELECT 
-        b.id,
-        b.componentId,
-        b.qty,
-        b.date,
-        b.orderId,
-        ord.status AS activeOrderStatus,
-        ord.currency AS activeOrderCurrency,
-        ord.date AS activeOrderDate,
-        ord.price AS activeOrderPrice,
-        ord.convertedPrice AS activeOrderConvertedPrice,
-        ord.qty AS activeOrderQty,
-        ord.url AS activeOrderUrl,
-        ord.details AS activeOrderDetails,
-        ord.storageId AS activeOrderStorageId,
-        ord.deliveredDate AS activeOrderDeliveredDate,
+        src.id,
+        src.componentId,
+        src.qty,
+        src.date,
+        src.orderId,
+        src.isComponentOrder,
+        src.activeOrderStatus,
+        src.activeOrderCurrency,
+        src.activeOrderDate,
+        src.activeOrderPrice,
+        src.activeOrderConvertedPrice,
+        src.activeOrderQty,
+        src.activeOrderUrl,
+        src.activeOrderDetails,
+        src.activeOrderStorageId,
+        src.activeOrderDeliveredDate,
         c.component,
         c.description,
         c.shortDescription,
@@ -60,13 +61,59 @@ router.get('/', async (req, res) => {
         pkg.pinQuantity,
         pkg.isSmd,
         pkg.drawingURL,
-        COALESCE(ord.convertedPrice, ord.price, lo.latestPrice) AS latestPrice,
-        COALESCE(ord.date, lo.latestOrderDate) AS latestOrderDate,
-        COALESCE(ord.url, lo.latestOrderUrl) AS latestOrderUrl,
-        COALESCE(ord.details, lo.latestOrderDetails) AS latestOrderDetails
-      FROM t_busket b
-      LEFT JOIN t_orders ord ON b.orderId = ord.id
-      LEFT JOIN i_components c ON b.componentId = c.ID
+        COALESCE(src.activeOrderConvertedPrice, src.activeOrderPrice, lo.latestPrice) AS latestPrice,
+        COALESCE(src.activeOrderDate, lo.latestOrderDate) AS latestOrderDate,
+        COALESCE(src.activeOrderUrl, lo.latestOrderUrl) AS latestOrderUrl,
+        COALESCE(src.activeOrderDetails, lo.latestOrderDetails) AS latestOrderDetails
+      FROM (
+        SELECT
+          b.id,
+          b.componentId,
+          b.qty,
+          b.date,
+          b.orderId,
+          0 AS isComponentOrder,
+          ord.status AS activeOrderStatus,
+          ord.currency AS activeOrderCurrency,
+          ord.date AS activeOrderDate,
+          ord.price AS activeOrderPrice,
+          ord.convertedPrice AS activeOrderConvertedPrice,
+          ord.qty AS activeOrderQty,
+          ord.url AS activeOrderUrl,
+          ord.details AS activeOrderDetails,
+          ord.storageId AS activeOrderStorageId,
+          ord.deliveredDate AS activeOrderDeliveredDate
+        FROM t_busket b
+        LEFT JOIN t_orders ord ON b.orderId = ord.id
+        WHERE b.orderId IS NULL OR ord.status = 'pending'
+
+        UNION ALL
+
+        SELECT
+          ord.id AS id,
+          ord.componentId,
+          ord.qty,
+          ord.date,
+          ord.id AS orderId,
+          1 AS isComponentOrder,
+          ord.status AS activeOrderStatus,
+          ord.currency AS activeOrderCurrency,
+          ord.date AS activeOrderDate,
+          ord.price AS activeOrderPrice,
+          ord.convertedPrice AS activeOrderConvertedPrice,
+          ord.qty AS activeOrderQty,
+          ord.url AS activeOrderUrl,
+          ord.details AS activeOrderDetails,
+          ord.storageId AS activeOrderStorageId,
+          ord.deliveredDate AS activeOrderDeliveredDate
+        FROM t_orders ord
+        WHERE ord.status = 'pending'
+          AND ord.componentId IS NOT NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM t_busket b2 WHERE b2.orderId = ord.id
+          )
+      ) src
+      LEFT JOIN i_components c ON src.componentId = c.ID
       LEFT JOIN i_categories cat ON c.category_id = cat.ID
       LEFT JOIN i_packages pkg ON c.package_id = pkg.ID
       LEFT JOIN (
@@ -77,9 +124,9 @@ router.get('/', async (req, res) => {
           FROM t_orders
           WHERE componentId IS NOT NULL AND (status IS NULL OR status != 'cancelled')
         ) r WHERE rn = 1
-      ) lo ON lo.componentId = b.componentId
+      ) lo ON lo.componentId = src.componentId
       ${whereClause}
-      ORDER BY b.date DESC, b.id DESC
+      ORDER BY src.date DESC, src.isComponentOrder DESC, src.id DESC
     `;
     const [rows] = await pool.query(query, params);
     res.json(rows);

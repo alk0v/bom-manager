@@ -85,7 +85,11 @@ router.get('/', async (req, res) => {
         (SELECT COUNT(*) FROM t_project_files pf WHERE pf.projectId = p.id AND pf.fileType = 'ibom') AS ibomFilesCount,
         (
           SELECT COUNT(DISTINCT b_cnt.componentId)
-          FROM t_busket b_cnt
+          FROM (
+            SELECT componentId FROM t_busket
+            UNION
+            SELECT componentId FROM t_orders WHERE status = 'pending' AND componentId IS NOT NULL
+          ) b_cnt
           WHERE EXISTS (
             SELECT 1 FROM t_bom bom_cnt
             WHERE bom_cnt.projectId = p.id
