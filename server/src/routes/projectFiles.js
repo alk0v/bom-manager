@@ -5,6 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const pool = require('../db');
 const { unwrapGitHubHtml } = require('../utils/ibomParser');
+const { isGerberZipFile, renderGerberZip, invalidateGerberCache } = require('../utils/gerberRenderer');
 
 const mediaDir = process.env.MEDIA_DIR
   ? path.resolve(process.env.MEDIA_DIR)
@@ -94,9 +95,13 @@ router.get('/', async (req, res) => {
     const files = rows.map(f => {
       const filePath = path.join(mediaDir, 'projects', 'attachments', String(projectId), f.fileName);
       const exists = fs.existsSync(filePath);
+      const isGerberZip = exists && f.fileName.toLowerCase().endsWith('.zip')
+        ? isGerberZipFile(filePath)
+        : false;
       return {
         ...f,
         existsOnDisk: exists,
+        isGerberZip,
         url: `/media/projects/attachments/${projectId}/${encodeURIComponent(f.fileName)}`
       };
     });
@@ -182,6 +187,10 @@ router.post('/', (req, res) => {
         ]
       );
 
+      const isGerberZip = finalName.toLowerCase().endsWith('.zip')
+        ? isGerberZipFile(destPath)
+        : false;
+
       res.status(201).json({
         id: result.insertId,
         projectId: Number(projectId),
@@ -191,6 +200,7 @@ router.post('/', (req, res) => {
         fileType: detectedType,
         mimeType: req.file.mimetype,
         description,
+        isGerberZip,
         uploadedAt: new Date().toISOString(),
         url: `/media/projects/attachments/${projectId}/${encodeURIComponent(finalName)}`
       });
@@ -220,6 +230,7 @@ router.delete('/:fileId', async (req, res) => {
 
     // Delete DB record
     await pool.query('DELETE FROM t_project_files WHERE id = ?', [fileId]);
+    invalidateGerberCache(projectId, fileId);
 
     // Delete disk file if exists
     if (fs.existsSync(filePath)) {
@@ -234,6 +245,45 @@ router.delete('/:fileId', async (req, res) => {
   } catch (error) {
     console.error('Error deleting project file:', error);
     res.status(500).json({ error: 'Failed to delete project file', details: error.message });
+  }
+});
+
+// GET /api/projects/:id/files/:fileId/gerber - Render Gerber ZIP archive to SVG stackup and layers
+router.get('/:fileId/gerber', async (req, res) => {
+  const { id: projectId, fileId } = req.params;
+
+  try {
+    const [rows] = await pool.query(
+      'SELECT id, fileName, originalName, fileType, fileSize FROM t_project_files WHERE id = ? AND projectId = ?',
+      [fileId, projectId]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'File attachment not found' });
+    }
+
+    const { fileName, originalName, fileSize } = rows[0];
+    if (!fileName.toLowerCase().endsWith('.zip')) {
+      return res.status(400).json({ error: 'File is not a ZIP archive' });
+    }
+
+    const filePath = path.join(mediaDir, 'projects', 'attachments', String(projectId), fileName);
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ error: 'File not found on disk' });
+    }
+
+    const rendered = await renderGerberZip(filePath, `${projectId}:${fileId}`);
+    res.json({
+      fileId: Number(fileId),
+      originalName,
+      fileName,
+      fileSize,
+      ...rendered
+    });
+  } catch (error) {
+    console.error('Error rendering Gerber ZIP:', error);
+    const status = error.statusCode || 500;
+    res.status(status).json({ error: error.message || 'Failed to render Gerber archive' });
   }
 });
 

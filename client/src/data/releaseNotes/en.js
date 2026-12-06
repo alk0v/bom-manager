@@ -3,7 +3,7 @@ export const releasesEn = [
     version: '0.4.3',
     date: '2026-12-06',
     isCurrent: true,
-    summary: 'Version 0.4.3 adds a printable BOM assembly checklist and an inline PDF preview and viewer for project file attachments.',
+    summary: 'Version 0.4.3 adds a printable BOM assembly checklist, an inline PDF preview and viewer, and an interactive Gerber ZIP viewer for project file attachments.',
     features: [
       {
         icon: 'mdi-printer-outline',
@@ -16,6 +16,12 @@ export const releasesEn = [
         color: 'primary',
         title: 'Inline PDF Preview & Viewer',
         description: 'Added a "View PDF" action button and clickable filename preview for PDF attachments in Project Files, opening an embedded PDF viewer inside the lightbox modal with Open Original and Close controls.'
+      },
+      {
+        icon: 'mdi-developer-board',
+        color: 'indigo',
+        title: 'Interactive Gerber ZIP Viewer',
+        description: 'Added a "View Gerber" modal for attached Gerber/Excellon ZIP archives with Top, Bottom, Side-by-Side, and individual Layers views, soldermask color presets, and zoom, pan, and rotation controls.'
       }
     ]
   },

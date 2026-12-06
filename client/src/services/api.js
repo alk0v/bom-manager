@@ -92,6 +92,7 @@ export const api = {
 
   // Project Files & Attachments
   getProjectFiles: (projectId) => client.get(`/projects/${projectId}/files`).then(res => res.data),
+  getProjectFileGerber: (projectId, fileId) => client.get(`/projects/${projectId}/files/${fileId}/gerber`).then(res => res.data),
   uploadProjectFile: (projectId, formData) => client.post(`/projects/${projectId}/files`, formData, {
     headers: { 'Content-Type': 'multipart/form-data' }
   }).then(res => res.data),

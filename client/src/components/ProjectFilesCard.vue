@@ -88,7 +88,7 @@
                 class="font-weight-medium file-name-text"
                 :class="{ 'cursor-pointer text-primary text-decoration-underline-hover': isPreviewableFile(file), 'text-slate-900': !isPreviewableFile(file) }"
                 :title="file.originalName"
-                @click="isPreviewableFile(file) ? openPreviewLightbox(file) : null"
+                @click="isPreviewableFile(file) ? openFilePreview(file) : null"
               >
                 {{ file.originalName }}
               </span>
@@ -185,6 +185,21 @@
                   @click="openPreviewLightbox(file)"
                 >
                   {{ t('projectFiles.viewPdf') }}
+                </v-btn>
+              </template>
+
+              <!-- Special Gerber ZIP Preview Action -->
+              <template v-else-if="isGerberFile(file)">
+                <v-btn
+                  size="small"
+                  variant="tonal"
+                  color="primary"
+                  prepend-icon="mdi-developer-board"
+                  class="font-weight-bold me-1"
+                  :title="t('projectFiles.viewGerber')"
+                  @click="openGerberViewer(file)"
+                >
+                  {{ t('projectFiles.viewGerber') }}
                 </v-btn>
               </template>
 
@@ -345,6 +360,13 @@
       :title="lightbox.title"
       :type="lightbox.type"
     />
+
+    <!-- Gerber ZIP Archive Viewer -->
+    <GerberViewerDialog
+      v-model="gerberViewer.show"
+      :project-id="projectId"
+      :file="gerberViewer.file"
+    />
   </v-card>
 </template>
 
@@ -353,6 +375,7 @@ import { ref, reactive, computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { api } from '../services/api';
 import MediaLightboxDialog from './MediaLightboxDialog.vue';
+import GerberViewerDialog from './GerberViewerDialog.vue';
 
 const { t } = useI18n();
 
@@ -378,6 +401,12 @@ const lightbox = reactive({
   src: '',
   title: '',
   type: 'attachment'
+});
+
+// Gerber viewer dialog state
+const gerberViewer = reactive({
+  show: false,
+  file: null
 });
 
 // Upload state
@@ -409,7 +438,7 @@ const currentTypeIcon = computed(() => {
 });
 
 const hasAnySpecialAction = computed(() => {
-  return files.value.some(f => f.fileType === 'ibom' || isImageFile(f) || isPdfFile(f));
+  return files.value.some(f => f.fileType === 'ibom' || isImageFile(f) || isPdfFile(f) || isGerberFile(f));
 });
 
 const uploadFileName = computed(() => {
@@ -432,8 +461,12 @@ function isPdfFile(file) {
   return name.endsWith('.pdf');
 }
 
+function isGerberFile(file) {
+  return Boolean(file?.isGerberZip);
+}
+
 function isPreviewableFile(file) {
-  return isImageFile(file) || isPdfFile(file);
+  return isImageFile(file) || isPdfFile(file) || isGerberFile(file);
 }
 
 function getImageExt(filename) {
@@ -448,6 +481,21 @@ function openPreviewLightbox(file) {
   lightbox.title = file.originalName || file.fileName;
   lightbox.type = isPdfFile(file) ? 'pdf' : 'attachment';
   lightbox.show = true;
+}
+
+function openGerberViewer(file) {
+  if (!file) return;
+  gerberViewer.file = file;
+  gerberViewer.show = true;
+}
+
+function openFilePreview(file) {
+  if (!file) return;
+  if (isGerberFile(file)) {
+    openGerberViewer(file);
+  } else {
+    openPreviewLightbox(file);
+  }
 }
 
 function getTypeMeta(type) {
