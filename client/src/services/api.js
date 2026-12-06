@@ -93,9 +93,11 @@ export const api = {
   // Project Files & Attachments
   getProjectFiles: (projectId) => client.get(`/projects/${projectId}/files`).then(res => res.data),
   getProjectFileGerber: (projectId, fileId) => client.get(`/projects/${projectId}/files/${fileId}/gerber`).then(res => res.data),
+  getProjectFileStlEntries: (projectId, fileId) => client.get(`/projects/${projectId}/files/${fileId}/stl-entries`).then(res => res.data),
   uploadProjectFile: (projectId, formData) => client.post(`/projects/${projectId}/files`, formData, {
     headers: { 'Content-Type': 'multipart/form-data' }
   }).then(res => res.data),
+  updateProjectFile: (projectId, fileId, data) => client.put(`/projects/${projectId}/files/${fileId}`, data).then(res => res.data),
   deleteProjectFile: (projectId, fileId) => client.delete(`/projects/${projectId}/files/${fileId}`).then(res => res.data),
 
   // Project Export & Import (v0.3.4)

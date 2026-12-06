@@ -1,14 +1,15 @@
 # Release Notes - BOM Manager
 
-## Version 0.4.3 (December 2026) - Printable BOM Assembly Checklist, PDF Viewer & Gerber ZIP Preview
+## Version 0.4.3 (December 2026) - Printable BOM Assembly Checklist, PDF Viewer, Gerber ZIP & 3D STL Preview
 
 ### Summary
-Version 0.4.3 adds a printable BOM assembly checklist for hardware builds, an inline PDF preview and viewer, and an interactive Gerber & Excellon ZIP viewer for project file attachments.
+Version 0.4.3 adds a printable BOM assembly checklist for hardware builds, an inline PDF preview and viewer, an interactive Gerber & Excellon ZIP viewer, and a 3D STL model & ZIP archive preview for project file attachments.
 
 ### What's New
 - 🖨️ **Printable BOM Assembly Checklist**: Added a **Print** action to the Project BOM toolbar (in both the Project Detail page and BOM modal) that renders a clean, print-ready assembly checklist with checkboxes, part numbers, markings, packages, quantities, reference designators, shortage/analog notes, and an assembly sign-off footer.
 - 📄 **Inline PDF Preview & Viewer**: Added a "View PDF" action button and clickable filename preview for PDF attachments in Project Files, opening an embedded PDF viewer inside the lightbox modal.
 - 🧩 **Interactive Gerber ZIP Viewer**: Added a "View Gerber" preview modal for attached Gerber/Excellon ZIP archives with Top, Bottom, Side-by-Side, and individual Layers views, soldermask color presets, and interactive zoom, pan, and rotation controls.
+- 🧊 **3D STL Model & ZIP Archive Preview**: Added a **3D Model (STL)** attachment category with automatic detection for `.stl` files and multi-part `.zip` STL archives, pre-upload 3D preview, and an interactive 3D viewer featuring camera presets, filament color swatches, Solid/Wireframe/X-Ray modes, build-plate grid, bounding box, orientation controls, dimensions/volume/triangle stats, per-part inspection and download, and a combined **View All** assembly mode.
 
 ---
 

@@ -3,7 +3,7 @@ export const releasesEn = [
     version: '0.4.3',
     date: '2026-12-06',
     isCurrent: true,
-    summary: 'Version 0.4.3 adds a printable BOM assembly checklist, an inline PDF preview and viewer, and an interactive Gerber ZIP viewer for project file attachments.',
+    summary: 'Version 0.4.3 adds a printable BOM assembly checklist, an inline PDF preview and viewer, an interactive Gerber ZIP viewer, and a 3D STL model & ZIP archive preview for project file attachments.',
     features: [
       {
         icon: 'mdi-printer-outline',
@@ -22,6 +22,12 @@ export const releasesEn = [
         color: 'indigo',
         title: 'Interactive Gerber ZIP Viewer',
         description: 'Added a "View Gerber" modal for attached Gerber/Excellon ZIP archives with Top, Bottom, Side-by-Side, and individual Layers views, soldermask color presets, and zoom, pan, and rotation controls.'
+      },
+      {
+        icon: 'mdi-cube-outline',
+        color: 'deep-orange-darken-1',
+        title: '3D STL Model & ZIP Archive Preview',
+        description: 'Added a "3D Model (STL)" attachment category with automatic detection for .stl files and multi-part .zip STL archives, pre-upload 3D preview, and an interactive 3D viewer featuring camera presets, filament colors, Solid/Wireframe/X-Ray modes, build-plate grid, bounding box, orientation controls, dimensions/volume/triangle stats, per-part inspection and download, and a combined "View All" assembly mode.'
       }
     ]
   },

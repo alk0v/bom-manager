@@ -695,6 +695,7 @@ function getFileTypeIcon(type) {
     case 'firmware': return 'mdi-chip';
     case 'document': return 'mdi-file-document-outline';
     case 'schematic': return 'mdi-vector-polyline';
+    case 'stl': return 'mdi-cube-outline';
     default: return 'mdi-file-outline';
   }
 }
@@ -707,6 +708,7 @@ function getFileTypeColor(type) {
     case 'firmware': return 'purple-darken-1';
     case 'document': return 'blue-grey-darken-1';
     case 'schematic': return 'indigo-darken-1';
+    case 'stl': return 'deep-orange-darken-1';
     default: return 'slate-600';
   }
 }

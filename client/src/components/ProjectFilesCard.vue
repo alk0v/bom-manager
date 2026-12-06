@@ -77,7 +77,7 @@
           <th class="text-left font-weight-bold">{{ t('projectFiles.colDescription') }}</th>
           <th class="text-center font-weight-bold" style="width: 110px;">{{ t('projectFiles.colSize') }}</th>
           <th class="text-center font-weight-bold" style="width: 140px;">{{ t('projectFiles.colUploaded') }}</th>
-          <th class="text-left font-weight-bold" :style="{ width: hasAnySpecialAction ? '240px' : '90px', minWidth: hasAnySpecialAction ? '240px' : '90px' }">{{ t('projectFiles.colActions') }}</th>
+          <th class="text-left font-weight-bold text-no-wrap" :style="{ width: actionsColumnWidth, minWidth: actionsColumnWidth }">{{ t('projectFiles.colActions') }}</th>
         </tr>
       </thead>
       <tbody>
@@ -126,84 +126,70 @@
           </td>
 
           <!-- Actions -->
-          <td class="text-left" :style="{ width: hasAnySpecialAction ? '240px' : '90px', minWidth: hasAnySpecialAction ? '240px' : '90px' }">
-            <div class="d-flex align-center justify-start gap-1">
-              <!-- Special iBOM Actions -->
-              <template v-if="file.fileType === 'ibom'">
+          <td class="text-left text-no-wrap" :style="{ width: actionsColumnWidth, minWidth: actionsColumnWidth }">
+            <div class="d-inline-flex align-center" style="gap: 2px;">
+              <!-- Slot 1: Preview / Open (rendered ONLY when at least one file is previewable or iBOM with URL) -->
+              <template v-if="hasAnyPreviewAction">
                 <v-btn
-                  v-if="file.url"
+                  v-if="isPreviewableFile(file)"
+                  icon="mdi-eye-outline"
+                  size="small"
+                  variant="text"
+                  color="primary"
+                  :title="getPreviewTooltip(file)"
+                  @click="openFilePreview(file)"
+                />
+                <v-btn
+                  v-else-if="file.fileType === 'ibom' && file.url"
                   :href="file.url"
                   target="_blank"
                   rel="noopener noreferrer"
+                  icon="mdi-open-in-new"
                   size="small"
-                  variant="tonal"
+                  variant="text"
                   color="success"
-                  prepend-icon="mdi-open-in-new"
-                  class="font-weight-bold me-1"
                   :title="t('dialogs.viewIbomTooltip')"
-                >
-                  {{ t('projectFiles.viewIbom') }}
-                </v-btn>
-
+                />
                 <v-btn
+                  v-else
+                  icon="mdi-eye-outline"
                   size="small"
-                  variant="flat"
+                  variant="text"
+                  disabled
+                  color="slate-300"
+                  class="opacity-25"
+                  tabindex="-1"
+                  aria-hidden="true"
+                  style="pointer-events: none;"
+                />
+              </template>
+
+              <!-- Slot 2: Import iBOM (rendered ONLY when at least one iBOM file exists) -->
+              <template v-if="hasAnyIbomAction">
+                <v-btn
+                  v-if="file.fileType === 'ibom'"
+                  icon="mdi-database-import-outline"
+                  size="small"
+                  variant="text"
                   color="primary"
-                  prepend-icon="mdi-database-import-outline"
-                  class="font-weight-bold me-1"
                   :title="t('dialogs.importIbomTooltip')"
                   @click="$emit('import-ibom', file)"
-                >
-                  {{ t('projectFiles.importBom') }}
-                </v-btn>
-              </template>
-
-              <!-- Special Image Preview Action -->
-              <template v-else-if="isImageFile(file)">
+                />
                 <v-btn
+                  v-else
+                  icon="mdi-database-import-outline"
                   size="small"
-                  variant="tonal"
-                  color="primary"
-                  prepend-icon="mdi-eye-outline"
-                  class="font-weight-bold me-1"
-                  :title="t('projectFiles.viewImage')"
-                  @click="openPreviewLightbox(file)"
-                >
-                  {{ t('projectFiles.viewImage') }}
-                </v-btn>
+                  variant="text"
+                  disabled
+                  color="slate-300"
+                  class="opacity-25"
+                  tabindex="-1"
+                  aria-hidden="true"
+                  style="pointer-events: none;"
+                />
               </template>
 
-              <!-- Special PDF Preview Action -->
-              <template v-else-if="isPdfFile(file)">
-                <v-btn
-                  size="small"
-                  variant="tonal"
-                  color="primary"
-                  prepend-icon="mdi-file-pdf-box"
-                  class="font-weight-bold me-1"
-                  :title="t('projectFiles.viewPdf')"
-                  @click="openPreviewLightbox(file)"
-                >
-                  {{ t('projectFiles.viewPdf') }}
-                </v-btn>
-              </template>
-
-              <!-- Special Gerber ZIP Preview Action -->
-              <template v-else-if="isGerberFile(file)">
-                <v-btn
-                  size="small"
-                  variant="tonal"
-                  color="primary"
-                  prepend-icon="mdi-developer-board"
-                  class="font-weight-bold me-1"
-                  :title="t('projectFiles.viewGerber')"
-                  @click="openGerberViewer(file)"
-                >
-                  {{ t('projectFiles.viewGerber') }}
-                </v-btn>
-              </template>
-
-              <!-- Download Button -->
+              <!-- Slot 3: Download Button -->
               <v-btn
                 :href="`/api/projects/${projectId}/files/${file.id}/download`"
                 download
@@ -214,7 +200,17 @@
                 :title="t('dialogs.downloadFile')"
               />
 
-              <!-- Delete Button -->
+              <!-- Slot 4: Edit Metadata Button -->
+              <v-btn
+                icon="mdi-pencil-outline"
+                size="small"
+                variant="text"
+                color="slate-600"
+                :title="t('projectFiles.editFile')"
+                @click="openEditDialog(file)"
+              />
+
+              <!-- Slot 5: Delete Button -->
               <v-btn
                 icon="mdi-delete-outline"
                 size="small"
@@ -270,6 +266,47 @@
             </div>
           </div>
 
+          <!-- STL 3D Upload Preview Banner -->
+          <div v-else-if="uploadFilePreviewUrl && selectedFileType === 'stl'" class="mb-3 pa-3 border rounded bg-slate-50 d-flex align-center justify-space-between gap-3">
+            <div class="d-flex align-center gap-3 overflow-hidden">
+              <v-avatar size="44" color="deep-orange-lighten-5" class="border flex-shrink-0">
+                <v-icon color="deep-orange-darken-1" size="24">mdi-cube-outline</v-icon>
+              </v-avatar>
+              <div class="overflow-hidden">
+                <div class="text-caption font-weight-bold text-slate-800">{{ t('projectFiles.stlPreviewReady') }}</div>
+                <div class="text-caption text-slate-500 text-truncate font-mono">{{ uploadFileName }}</div>
+              </div>
+            </div>
+            <v-btn
+              size="small"
+              variant="tonal"
+              color="primary"
+              prepend-icon="mdi-cube-scan"
+              class="font-weight-bold flex-shrink-0"
+              @click="openUploadStlPreview"
+            >
+              {{ t('projectFiles.previewBeforeUpload') }}
+            </v-btn>
+          </div>
+
+          <!-- STL ZIP Archive Detected Banner -->
+          <div v-else-if="uploadZipStlFiles.length > 0 && selectedFileType === 'stl'" class="mb-3 pa-3 border rounded bg-slate-50 d-flex align-center gap-3">
+            <v-avatar size="44" color="deep-orange-lighten-5" class="border flex-shrink-0">
+              <v-icon color="deep-orange-darken-1" size="24">mdi-folder-zip-outline</v-icon>
+            </v-avatar>
+            <div class="overflow-hidden">
+              <div class="text-caption font-weight-bold text-slate-800">
+                {{ t('projectFiles.stlZipDetected', { count: uploadZipStlFiles.length }) }}
+              </div>
+              <div
+                class="text-caption text-slate-500 text-truncate font-mono"
+                :title="uploadZipStlFiles.join(', ')"
+              >
+                {{ uploadZipStlFiles.join(', ') }}
+              </div>
+            </div>
+          </div>
+
           <!-- Detected or Chosen File Type -->
           <v-select
             v-model="selectedFileType"
@@ -310,6 +347,16 @@
           >
             {{ t('projectFiles.ibomHint') }}
           </v-alert>
+          <v-alert
+            v-else-if="selectedFileType === 'stl'"
+            type="info"
+            variant="tonal"
+            density="compact"
+            class="mt-2 text-caption"
+            icon="mdi-cube-outline"
+          >
+            {{ t('projectFiles.stlHint') }}
+          </v-alert>
         </v-card-text>
 
         <v-card-actions class="px-5 py-3 border-t bg-slate-50 d-flex justify-end gap-2">
@@ -327,6 +374,82 @@
             @click="submitUpload"
           >
             {{ t('projectFiles.uploadFile') }}
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <!-- Edit File Details Dialog -->
+    <v-dialog v-model="editDialog" max-width="500" persistent>
+      <v-card class="rounded-0 border bg-white">
+        <v-card-item class="bg-slate-50 py-3 px-5 border-b">
+          <div class="d-flex align-center justify-space-between">
+            <div class="d-flex align-center">
+              <v-icon color="primary" class="me-2">mdi-pencil-outline</v-icon>
+              <span class="text-subtitle-1 font-weight-bold text-slate-900">{{ t('projectFiles.editModalTitle') }}</span>
+            </div>
+            <v-btn icon="mdi-close" variant="text" size="small" @click="closeEditDialog" />
+          </div>
+        </v-card-item>
+
+        <v-card-text class="pa-5">
+          <v-text-field
+            v-model="editForm.originalName"
+            :label="t('projectFiles.fileNameLabel')"
+            variant="outlined"
+            density="comfortable"
+            counter="255"
+            maxlength="255"
+            class="mb-3"
+            :rules="[v => !!(v && v.trim()) || t('projectFiles.fileNameRequired')]"
+          />
+
+          <v-select
+            v-model="editForm.fileType"
+            :items="fileTypeOptions"
+            item-title="label"
+            item-value="value"
+            :label="t('projectFiles.fileTypeCategory')"
+            variant="outlined"
+            density="comfortable"
+            class="mb-3"
+          >
+            <template #item="{ props, item }">
+              <v-list-item v-bind="props" :prepend-icon="item.raw.icon" />
+            </template>
+            <template #prepend-inner>
+              <v-icon size="20" color="primary">{{ editTypeIcon }}</v-icon>
+            </template>
+          </v-select>
+
+          <v-textarea
+            v-model="editForm.description"
+            :label="t('projectFiles.descriptionNotesOptional')"
+            :placeholder="t('projectFiles.descriptionPlaceholder')"
+            variant="outlined"
+            density="comfortable"
+            rows="2"
+            auto-grow
+            counter="500"
+            maxlength="500"
+          />
+        </v-card-text>
+
+        <v-card-actions class="px-5 py-3 border-t bg-slate-50 d-flex justify-end gap-2">
+          <v-btn variant="outlined" size="small" @click="closeEditDialog">
+            {{ t('common.cancel') }}
+          </v-btn>
+          <v-btn
+            color="primary"
+            variant="flat"
+            size="small"
+            class="font-weight-bold"
+            prepend-icon="mdi-content-save-outline"
+            :loading="savingEdit"
+            :disabled="!editForm.originalName || !editForm.originalName.trim()"
+            @click="submitEdit"
+          >
+            {{ t('common.save') }}
           </v-btn>
         </v-card-actions>
       </v-card>
@@ -367,15 +490,23 @@
       :project-id="projectId"
       :file="gerberViewer.file"
     />
+
+    <!-- 3D STL Model Viewer -->
+    <StlViewerDialog
+      v-model="stlViewer.show"
+      :project-id="projectId"
+      :file="stlViewer.file"
+    />
   </v-card>
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue';
+import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { api } from '../services/api';
 import MediaLightboxDialog from './MediaLightboxDialog.vue';
 import GerberViewerDialog from './GerberViewerDialog.vue';
+import StlViewerDialog from './StlViewerDialog.vue';
 
 const { t } = useI18n();
 
@@ -409,13 +540,31 @@ const gerberViewer = reactive({
   file: null
 });
 
+// 3D STL viewer dialog state
+const stlViewer = reactive({
+  show: false,
+  file: null
+});
+
 // Upload state
 const uploadDialog = ref(false);
 const uploadFile = ref(null);
 const uploadFilePreviewUrl = ref(null);
+const uploadZipStlFiles = ref([]);
 const selectedFileType = ref('other');
 const uploadDescription = ref('');
 const uploading = ref(false);
+let fileInspectToken = 0;
+
+// Edit state
+const editDialog = ref(false);
+const savingEdit = ref(false);
+const editForm = reactive({
+  id: null,
+  originalName: '',
+  fileType: 'other',
+  description: ''
+});
 
 // Delete state
 const deleteDialog = ref(false);
@@ -429,6 +578,7 @@ const fileTypeOptions = computed(() => [
   { value: 'firmware', label: t('projectFiles.typeFirmware'), icon: 'mdi-memory', color: 'purple-darken-2' },
   { value: 'document', label: t('projectFiles.typeDocument'), icon: 'mdi-file-document-outline', color: 'info' },
   { value: 'schematic', label: t('projectFiles.typeSchematic'), icon: 'mdi-drawing-box', color: 'teal-darken-2' },
+  { value: 'stl', label: t('projectFiles.typeStl'), icon: 'mdi-cube-outline', color: 'deep-orange-darken-1' },
   { value: 'other', label: t('projectFiles.typeOther'), icon: 'mdi-file-outline', color: 'slate-600' }
 ]);
 
@@ -437,8 +587,22 @@ const currentTypeIcon = computed(() => {
   return opt ? opt.icon : 'mdi-file-outline';
 });
 
-const hasAnySpecialAction = computed(() => {
-  return files.value.some(f => f.fileType === 'ibom' || isImageFile(f) || isPdfFile(f) || isGerberFile(f));
+const editTypeIcon = computed(() => {
+  const opt = fileTypeOptions.value.find(o => o.value === editForm.fileType);
+  return opt ? opt.icon : 'mdi-file-outline';
+});
+
+const hasAnyPreviewAction = computed(() => {
+  return files.value.some(f => isPreviewableFile(f) || (f.fileType === 'ibom' && Boolean(f.url)));
+});
+
+const hasAnyIbomAction = computed(() => {
+  return files.value.some(f => f.fileType === 'ibom');
+});
+
+const actionsColumnWidth = computed(() => {
+  const slots = 3 + (hasAnyPreviewAction.value ? 1 : 0) + (hasAnyIbomAction.value ? 1 : 0);
+  return `${slots * 34 + 16}px`;
 });
 
 const uploadFileName = computed(() => {
@@ -465,8 +629,24 @@ function isGerberFile(file) {
   return Boolean(file?.isGerberZip);
 }
 
+function isStlFile(file) {
+  if (!file) return false;
+  if (file.isStlZip) return true;
+  const name = (file.originalName || file.fileName || '').toLowerCase();
+  if (name.endsWith('.stl')) return true;
+  if (file.fileType === 'stl' && !name.endsWith('.zip')) return true;
+  return false;
+}
+
 function isPreviewableFile(file) {
-  return isImageFile(file) || isPdfFile(file) || isGerberFile(file);
+  return isImageFile(file) || isPdfFile(file) || isGerberFile(file) || isStlFile(file);
+}
+
+function getPreviewTooltip(file) {
+  if (isStlFile(file)) return t('projectFiles.viewStl');
+  if (isGerberFile(file)) return t('projectFiles.viewGerber');
+  if (isPdfFile(file)) return t('projectFiles.viewPdf');
+  return t('projectFiles.viewImage');
 }
 
 function getImageExt(filename) {
@@ -489,9 +669,27 @@ function openGerberViewer(file) {
   gerberViewer.show = true;
 }
 
+function openStlViewer(file) {
+  if (!file) return;
+  stlViewer.file = file;
+  stlViewer.show = true;
+}
+
+function openUploadStlPreview() {
+  if (!uploadFilePreviewUrl.value) return;
+  const fileObj = Array.isArray(uploadFile.value) ? uploadFile.value[0] : uploadFile.value;
+  openStlViewer({
+    originalName: fileObj?.name || 'model.stl',
+    fileSize: fileObj?.size || 0,
+    url: uploadFilePreviewUrl.value
+  });
+}
+
 function openFilePreview(file) {
   if (!file) return;
-  if (isGerberFile(file)) {
+  if (isStlFile(file)) {
+    openStlViewer(file);
+  } else if (isGerberFile(file)) {
     openGerberViewer(file);
   } else {
     openPreviewLightbox(file);
@@ -541,7 +739,9 @@ async function loadFiles() {
 }
 
 function openUploadDialog() {
+  fileInspectToken += 1;
   uploadFile.value = null;
+  uploadZipStlFiles.value = [];
   if (uploadFilePreviewUrl.value) {
     URL.revokeObjectURL(uploadFilePreviewUrl.value);
     uploadFilePreviewUrl.value = null;
@@ -552,15 +752,80 @@ function openUploadDialog() {
 }
 
 function closeUploadDialog() {
+  fileInspectToken += 1;
+  if (stlViewer.show && stlViewer.file?.url === uploadFilePreviewUrl.value) {
+    stlViewer.show = false;
+    stlViewer.file = null;
+  }
   uploadDialog.value = false;
   uploadFile.value = null;
+  uploadZipStlFiles.value = [];
   if (uploadFilePreviewUrl.value) {
     URL.revokeObjectURL(uploadFilePreviewUrl.value);
     uploadFilePreviewUrl.value = null;
   }
 }
 
-function onFileSelected(val) {
+async function inspectLocalZipForStl(fileObj) {
+  try {
+    if (!fileObj || fileObj.size < 22) return [];
+    const tailLen = Math.min(fileObj.size, 65557);
+    const tailOffset = fileObj.size - tailLen;
+    const tailBuf = await fileObj.slice(tailOffset, fileObj.size).arrayBuffer();
+    const tailView = new DataView(tailBuf);
+
+    let eocdOffset = -1;
+    for (let i = tailBuf.byteLength - 22; i >= 0; i -= 1) {
+      if (tailView.getUint32(i, true) === 0x06054b50) {
+        eocdOffset = i;
+        break;
+      }
+    }
+    if (eocdOffset < 0) return [];
+
+    const cdSize = tailView.getUint32(eocdOffset + 12, true);
+    const cdOffset = tailView.getUint32(eocdOffset + 16, true);
+    if (cdOffset === 0xffffffff || cdSize === 0xffffffff) return [];
+    if (cdOffset + cdSize > fileObj.size) return [];
+
+    const cdBuf = await fileObj.slice(cdOffset, cdOffset + cdSize).arrayBuffer();
+    const cdView = new DataView(cdBuf);
+    const decoder = new TextDecoder('utf-8', { fatal: false });
+    const stlNames = [];
+    let pos = 0;
+
+    while (pos + 46 <= cdBuf.byteLength) {
+      if (cdView.getUint32(pos, true) !== 0x02014b50) break;
+      const nameLen = cdView.getUint16(pos + 28, true);
+      const extraLen = cdView.getUint16(pos + 30, true);
+      const commentLen = cdView.getUint16(pos + 32, true);
+      const entryEnd = pos + 46 + nameLen + extraLen + commentLen;
+      if (entryEnd > cdBuf.byteLength) break;
+
+      const rawName = decoder.decode(new Uint8Array(cdBuf, pos + 46, nameLen)).replace(/\\/g, '/');
+      pos = entryEnd;
+
+      if (!rawName || rawName.endsWith('/')) continue;
+      const lower = rawName.toLowerCase();
+      if (lower.startsWith('__macosx/') || lower.includes('/__macosx/')) continue;
+
+      const base = rawName.split('/').pop() || '';
+      if (!base || base.startsWith('.')) continue;
+      if (base.toLowerCase().endsWith('.stl')) {
+        stlNames.push(base);
+      }
+    }
+
+    return stlNames.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+  } catch (_) {
+    return [];
+  }
+}
+
+async function onFileSelected(val) {
+  const token = ++fileInspectToken;
+  uploadZipStlFiles.value = [];
+
   if (!val) {
     if (uploadFilePreviewUrl.value) {
       URL.revokeObjectURL(uploadFilePreviewUrl.value);
@@ -580,13 +845,31 @@ function onFileSelected(val) {
       URL.revokeObjectURL(uploadFilePreviewUrl.value);
     }
     uploadFilePreviewUrl.value = URL.createObjectURL(fileObj);
+  } else if (name.endsWith('.stl')) {
+    selectedFileType.value = 'stl';
+    if (uploadFilePreviewUrl.value) {
+      URL.revokeObjectURL(uploadFilePreviewUrl.value);
+    }
+    uploadFilePreviewUrl.value = URL.createObjectURL(fileObj);
   } else if (name.includes('ibom') || (name.endsWith('.html') && name.includes('bom'))) {
     selectedFileType.value = 'ibom';
     if (uploadFilePreviewUrl.value) {
       URL.revokeObjectURL(uploadFilePreviewUrl.value);
       uploadFilePreviewUrl.value = null;
     }
-  } else if (name.endsWith('.zip') || name.endsWith('.7z') || name.endsWith('.tar') || name.endsWith('.gz')) {
+  } else if (name.endsWith('.zip')) {
+    selectedFileType.value = 'archive';
+    if (uploadFilePreviewUrl.value) {
+      URL.revokeObjectURL(uploadFilePreviewUrl.value);
+      uploadFilePreviewUrl.value = null;
+    }
+    const detectedStls = await inspectLocalZipForStl(fileObj);
+    if (token !== fileInspectToken) return;
+    if (detectedStls.length > 0) {
+      selectedFileType.value = 'stl';
+      uploadZipStlFiles.value = detectedStls;
+    }
+  } else if (name.endsWith('.7z') || name.endsWith('.tar') || name.endsWith('.gz')) {
     selectedFileType.value = 'archive';
     if (uploadFilePreviewUrl.value) {
       URL.revokeObjectURL(uploadFilePreviewUrl.value);
@@ -649,6 +932,45 @@ async function submitUpload() {
   }
 }
 
+function openEditDialog(file) {
+  if (!file) return;
+  editForm.id = file.id;
+  editForm.originalName = file.originalName || file.fileName || '';
+  editForm.fileType = file.fileType || 'other';
+  editForm.description = file.description || '';
+  editDialog.value = true;
+}
+
+function closeEditDialog() {
+  editDialog.value = false;
+  editForm.id = null;
+  editForm.originalName = '';
+  editForm.fileType = 'other';
+  editForm.description = '';
+}
+
+async function submitEdit() {
+  if (!editForm.id || !props.projectId) return;
+  const trimmedName = (editForm.originalName || '').trim();
+  if (!trimmedName) return;
+
+  savingEdit.value = true;
+  try {
+    await api.updateProjectFile(props.projectId, editForm.id, {
+      originalName: trimmedName,
+      fileType: editForm.fileType,
+      description: (editForm.description || '').trim()
+    });
+    closeEditDialog();
+    await loadFiles();
+  } catch (error) {
+    console.error('Failed to update file:', error);
+    alert(error.response?.data?.error || error.message || 'Failed to update file');
+  } finally {
+    savingEdit.value = false;
+  }
+}
+
 function confirmDelete(file) {
   fileToDelete.value = file;
   deleteDialog.value = true;
@@ -677,6 +999,13 @@ defineExpose({
 
 onMounted(() => {
   loadFiles();
+});
+
+onBeforeUnmount(() => {
+  if (uploadFilePreviewUrl.value) {
+    URL.revokeObjectURL(uploadFilePreviewUrl.value);
+    uploadFilePreviewUrl.value = null;
+  }
 });
 </script>
 

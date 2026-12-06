@@ -6,6 +6,7 @@ const fs = require('fs');
 const pool = require('../db');
 const { unwrapGitHubHtml } = require('../utils/ibomParser');
 const { isGerberZipFile, renderGerberZip, invalidateGerberCache } = require('../utils/gerberRenderer');
+const { listStlZipEntries, isStlZipFile, getStlZipEntryBuffer } = require('../utils/stlArchive');
 
 const mediaDir = process.env.MEDIA_DIR
   ? path.resolve(process.env.MEDIA_DIR)
@@ -48,7 +49,10 @@ function detectFileType(originalName, buffer) {
     return 'image';
   }
 
-  // 3. Archives / Gerbers
+  // 3. Archives / Gerbers / STL ZIPs
+  if (ext === '.zip' && buffer && isStlZipFile(buffer)) {
+    return 'stl';
+  }
   if (['.zip', '.tar', '.gz', '.7z', '.rar', '.tgz'].includes(ext)) {
     return 'archive';
   }
@@ -58,7 +62,12 @@ function detectFileType(originalName, buffer) {
     return 'firmware';
   }
 
-  // 5. Documents / Schematics / Datasheets
+  // 5. 3D Printable Models (STL)
+  if (ext === '.stl') {
+    return 'stl';
+  }
+
+  // 6. Documents / Schematics / Datasheets
   if (['.pdf', '.txt', '.md', '.csv'].includes(ext)) {
     return 'document';
   }
@@ -68,6 +77,33 @@ function detectFileType(originalName, buffer) {
   }
 
   return 'other';
+}
+
+const ALLOWED_FILE_TYPES = new Set([
+  'image',
+  'ibom',
+  'archive',
+  'firmware',
+  'document',
+  'schematic',
+  'stl',
+  'other'
+]);
+
+function formatProjectFileRow(row, projectId) {
+  const filePath = path.join(mediaDir, 'projects', 'attachments', String(projectId), row.fileName);
+  const exists = fs.existsSync(filePath);
+  const isZip = exists && row.fileName.toLowerCase().endsWith('.zip');
+  const isGerberZip = isZip ? isGerberZipFile(filePath) : false;
+  const stlEntries = isZip ? listStlZipEntries(filePath) : [];
+  return {
+    ...row,
+    existsOnDisk: exists,
+    isGerberZip,
+    isStlZip: stlEntries.length > 0,
+    stlFileCount: stlEntries.length,
+    url: `/media/projects/attachments/${projectId}/${encodeURIComponent(row.fileName)}`
+  };
 }
 
 // GET /api/projects/:id/files - List all attached files for a project
@@ -92,19 +128,7 @@ router.get('/', async (req, res) => {
       [projectId]
     );
 
-    const files = rows.map(f => {
-      const filePath = path.join(mediaDir, 'projects', 'attachments', String(projectId), f.fileName);
-      const exists = fs.existsSync(filePath);
-      const isGerberZip = exists && f.fileName.toLowerCase().endsWith('.zip')
-        ? isGerberZipFile(filePath)
-        : false;
-      return {
-        ...f,
-        existsOnDisk: exists,
-        isGerberZip,
-        url: `/media/projects/attachments/${projectId}/${encodeURIComponent(f.fileName)}`
-      };
-    });
+    const files = rows.map(f => formatProjectFileRow(f, projectId));
 
     res.json(files);
   } catch (error) {
@@ -187,9 +211,9 @@ router.post('/', (req, res) => {
         ]
       );
 
-      const isGerberZip = finalName.toLowerCase().endsWith('.zip')
-        ? isGerberZipFile(destPath)
-        : false;
+      const isZip = finalName.toLowerCase().endsWith('.zip');
+      const isGerberZip = isZip ? isGerberZipFile(destPath) : false;
+      const stlEntries = isZip ? listStlZipEntries(destPath) : [];
 
       res.status(201).json({
         id: result.insertId,
@@ -201,6 +225,8 @@ router.post('/', (req, res) => {
         mimeType: req.file.mimetype,
         description,
         isGerberZip,
+        isStlZip: stlEntries.length > 0,
+        stlFileCount: stlEntries.length,
         uploadedAt: new Date().toISOString(),
         url: `/media/projects/attachments/${projectId}/${encodeURIComponent(finalName)}`
       });
@@ -209,6 +235,73 @@ router.post('/', (req, res) => {
       res.status(500).json({ error: 'Failed to save project file', details: error.message });
     }
   });
+});
+
+// PUT /api/projects/:id/files/:fileId - Update file metadata (originalName, fileType, description)
+router.put('/:fileId', async (req, res) => {
+  const { id: projectId, fileId } = req.params;
+  const { originalName, fileType, description } = req.body || {};
+
+  try {
+    const [rows] = await pool.query(
+      `SELECT id, projectId, fileName, originalName, fileSize, fileType, mimeType, description, uploadedAt
+       FROM t_project_files
+       WHERE id = ? AND projectId = ?`,
+      [fileId, projectId]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'File attachment not found' });
+    }
+
+    const existing = rows[0];
+    const updates = [];
+    const params = [];
+
+    if (originalName !== undefined) {
+      const trimmedName = String(originalName).trim();
+      if (!trimmedName) {
+        return res.status(400).json({ error: 'File name cannot be empty' });
+      }
+      updates.push('originalName = ?');
+      params.push(trimmedName.slice(0, 255));
+    }
+
+    if (fileType !== undefined) {
+      const normalizedType = String(fileType).trim();
+      if (!ALLOWED_FILE_TYPES.has(normalizedType)) {
+        return res.status(400).json({ error: 'Invalid file type' });
+      }
+      updates.push('fileType = ?');
+      params.push(normalizedType);
+    }
+
+    if (description !== undefined) {
+      const trimmedDesc = description === null ? '' : String(description).trim();
+      updates.push('description = ?');
+      params.push(trimmedDesc.slice(0, 500));
+    }
+
+    if (updates.length > 0) {
+      params.push(fileId, projectId);
+      await pool.query(
+        `UPDATE t_project_files SET ${updates.join(', ')} WHERE id = ? AND projectId = ?`,
+        params
+      );
+    }
+
+    const [updatedRows] = await pool.query(
+      `SELECT id, projectId, fileName, originalName, fileSize, fileType, mimeType, description, uploadedAt
+       FROM t_project_files
+       WHERE id = ? AND projectId = ?`,
+      [fileId, projectId]
+    );
+
+    res.json(formatProjectFileRow(updatedRows[0] || existing, projectId));
+  } catch (error) {
+    console.error('Error updating project file:', error);
+    res.status(500).json({ error: 'Failed to update project file', details: error.message });
+  }
 });
 
 // DELETE /api/projects/:id/files/:fileId - Delete an attached file
@@ -284,6 +377,99 @@ router.get('/:fileId/gerber', async (req, res) => {
     console.error('Error rendering Gerber ZIP:', error);
     const status = error.statusCode || 500;
     res.status(status).json({ error: error.message || 'Failed to render Gerber archive' });
+  }
+});
+
+// GET /api/projects/:id/files/:fileId/stl-entries - List .stl files inside an attached ZIP archive
+router.get('/:fileId/stl-entries', async (req, res) => {
+  const { id: projectId, fileId } = req.params;
+
+  try {
+    const [rows] = await pool.query(
+      'SELECT id, fileName, originalName, fileType, fileSize FROM t_project_files WHERE id = ? AND projectId = ?',
+      [fileId, projectId]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'File attachment not found' });
+    }
+
+    const { fileName, originalName, fileSize } = rows[0];
+    if (!fileName.toLowerCase().endsWith('.zip')) {
+      return res.status(400).json({ error: 'File is not a ZIP archive' });
+    }
+
+    const filePath = path.join(mediaDir, 'projects', 'attachments', String(projectId), fileName);
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ error: 'File not found on disk' });
+    }
+
+    const rawEntries = listStlZipEntries(filePath);
+    if (rawEntries.length === 0) {
+      return res.status(400).json({ error: 'No STL files found in ZIP archive' });
+    }
+
+    const entries = rawEntries.map(e => ({
+      ...e,
+      url: `/api/projects/${projectId}/files/${fileId}/stl-entry?entry=${encodeURIComponent(e.entryName)}`,
+      downloadUrl: `/api/projects/${projectId}/files/${fileId}/stl-entry?entry=${encodeURIComponent(e.entryName)}&download=1`
+    }));
+
+    res.json({
+      fileId: Number(fileId),
+      originalName,
+      fileName,
+      fileSize,
+      entries
+    });
+  } catch (error) {
+    console.error('Error listing STL ZIP entries:', error);
+    res.status(500).json({ error: error.message || 'Failed to list STL files in archive' });
+  }
+});
+
+// GET /api/projects/:id/files/:fileId/stl-entry - Stream or download a single .stl file from a ZIP archive
+router.get('/:fileId/stl-entry', async (req, res) => {
+  const { id: projectId, fileId } = req.params;
+  const entryParam = req.query.entry;
+
+  if (!entryParam || typeof entryParam !== 'string') {
+    return res.status(400).json({ error: 'Missing "entry" query parameter' });
+  }
+
+  try {
+    const [rows] = await pool.query(
+      'SELECT id, fileName, originalName FROM t_project_files WHERE id = ? AND projectId = ?',
+      [fileId, projectId]
+    );
+
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'File attachment not found' });
+    }
+
+    const { fileName } = rows[0];
+    if (!fileName.toLowerCase().endsWith('.zip')) {
+      return res.status(400).json({ error: 'File is not a ZIP archive' });
+    }
+
+    const filePath = path.join(mediaDir, 'projects', 'attachments', String(projectId), fileName);
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ error: 'File not found on disk' });
+    }
+
+    const extracted = getStlZipEntryBuffer(filePath, entryParam);
+    if (!extracted) {
+      return res.status(404).json({ error: 'STL entry not found in ZIP archive' });
+    }
+
+    const dispositionType = req.query.download === '1' ? 'attachment' : 'inline';
+    res.setHeader('Content-Type', 'model/stl');
+    res.setHeader('Content-Length', extracted.buffer.length);
+    res.setHeader('Content-Disposition', `${dispositionType}; filename="${encodeURIComponent(extracted.fileName)}"`);
+    res.send(extracted.buffer);
+  } catch (error) {
+    console.error('Error extracting STL ZIP entry:', error);
+    res.status(500).json({ error: error.message || 'Failed to extract STL entry from archive' });
   }
 });
 
