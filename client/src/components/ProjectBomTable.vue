@@ -38,7 +38,7 @@
             <th class="text-right font-weight-bold">{{ t('dialogs.unitPrice') }}</th>
             <th class="text-right font-weight-bold">{{ t('common.total') }}</th>
             <th class="text-left font-weight-bold">{{ t('projectDetail.colDesignators') }}</th>
-            <th class="text-left font-weight-bold" :style="{ width: hasAnyShortage ? '130px' : '100px', minWidth: hasAnyShortage ? '130px' : '100px' }">{{ t('projectDetail.colActions') }}</th>
+            <th class="text-left font-weight-bold" style="width: 130px; min-width: 130px;">{{ t('projectDetail.colActions') }}</th>
           </tr>
         </thead>
 
@@ -46,7 +46,7 @@
           <tr
             v-for="item in filteredBomItems"
             :key="item.bomId"
-            :class="{ 'row-shortage': isShortage(item) }"
+            :class="{ 'row-shortage': isShortage(item), 'row-low-stock': isLowStock(item) }"
           >
             <!-- Photo -->
             <td>
@@ -102,7 +102,7 @@
 
             <!-- In Stock -->
             <td class="text-center font-mono font-weight-bold text-body-2">
-              <span :class="!isShortage(item) ? 'text-slate-800' : 'text-error font-weight-bold'">
+              <span :class="isShortage(item) ? 'text-error font-weight-bold' : (isLowStock(item) ? 'text-amber-darken-3 font-weight-bold' : 'text-slate-800')">
                 {{ getDisplayStock(item) }}
               </span>
             </td>
@@ -138,38 +138,18 @@
             <!-- Actions -->
             <td
               class="text-left text-no-wrap"
-              :style="{
-                width: hasAnyShortage ? '130px' : '100px',
-                minWidth: hasAnyShortage ? '130px' : '100px'
-              }"
+              style="width: 130px; min-width: 130px;"
             >
               <div class="d-inline-flex align-center" style="gap: 2px;">
-                <!-- Slot 1: Add Shortage to Basket / Already in Basket (rendered ONLY when at least one item has shortage) -->
-                <template v-if="hasAnyShortage">
-                  <!-- Active Add to Basket button if shortage -->
-                  <v-btn
-                    v-if="isShortage(item)"
-                    :icon="shoppingListStore.isInShoppingList(item.componentId) ? 'mdi-cart-check' : 'mdi-cart-plus'"
-                    size="x-small"
-                    :color="shoppingListStore.isInShoppingList(item.componentId) ? 'success' : 'amber-darken-3'"
-                    variant="text"
-                    :title="shoppingListStore.isInShoppingList(item.componentId) ? t('projectDetail.alreadyInBasket') : t('projectDetail.addToBasket')"
-                    @click="$emit('add-to-cart', item)"
-                  />
-                  <!-- Inactive (light grey) button to preserve slot alignment without an awkward empty gap -->
-                  <v-btn
-                    v-else
-                    icon="mdi-cart-plus"
-                    size="x-small"
-                    variant="text"
-                    disabled
-                    color="slate-300"
-                    class="opacity-25"
-                    tabindex="-1"
-                    aria-hidden="true"
-                    style="pointer-events: none;"
-                  />
-                </template>
+                <!-- Slot 1: Add to Basket / Already in Basket -->
+                <v-btn
+                  :icon="shoppingListStore.isInShoppingList(item.componentId) ? 'mdi-cart-check' : 'mdi-cart-plus'"
+                  size="x-small"
+                  :color="shoppingListStore.isInShoppingList(item.componentId) ? 'success' : 'amber-darken-3'"
+                  variant="text"
+                  :title="shoppingListStore.isInShoppingList(item.componentId) ? t('projectDetail.alreadyInBasket') : t('projectDetail.addToBasket')"
+                  @click="$emit('add-to-cart', item)"
+                />
 
                 <!-- Slot 2: Manage Analogs / Substitutes -->
                 <v-btn
@@ -370,9 +350,11 @@ const getShortage = (item) => Math.max(0, item.requiredQuantity - getDisplayStoc
 
 const isShortage = (item) => getDisplayStock(item) < item.requiredQuantity;
 
-const hasAnyShortage = computed(() => {
-  return filteredBomItems.value.some(item => isShortage(item));
-});
+const isLowStock = (item) => {
+  if (isShortage(item)) return false;
+  const minQty = Number(item.minQty) || 0;
+  return minQty > 0 && getDisplayStock(item) < minQty;
+};
 
 const hasInStockAnalog = (item) => {
   if (!item.substitutes || item.substitutes.length === 0) return false;
@@ -405,6 +387,21 @@ const getBestInStockAnalog = (item) => {
 .bom-table :deep(tr.row-shortage:hover),
 .bom-table tr.row-shortage:hover {
   background-color: #FEE2E2 !important; /* Slightly deeper rose-100 on hover */
+}
+
+/* Light Yellow low-stock (below Min Acceptable) row highlighting */
+.bom-table :deep(tr.row-low-stock td),
+.bom-table tr.row-low-stock td,
+.bom-table :deep(tr.row-low-stock),
+.bom-table tr.row-low-stock {
+  background-color: #FEFCE8 !important; /* Soft yellow */
+}
+
+.bom-table :deep(tr.row-low-stock:hover td),
+.bom-table tr.row-low-stock:hover td,
+.bom-table :deep(tr.row-low-stock:hover),
+.bom-table tr.row-low-stock:hover {
+  background-color: #FEF9C3 !important; /* Slightly deeper yellow-100 on hover */
 }
 
 .comp-name-link {
