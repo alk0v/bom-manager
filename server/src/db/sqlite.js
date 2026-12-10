@@ -259,35 +259,6 @@ function initSchema() {
       createdAt TEXT DEFAULT (datetime('now', 'localtime')),
       updatedAt TEXT DEFAULT (datetime('now', 'localtime'))
     );
-
-    -- Create indexes
-    CREATE INDEX IF NOT EXISTS idx_pf_project ON t_project_files (projectId);
-    CREATE INDEX IF NOT EXISTS idx_pr_project ON t_production_runs (projectId);
-    CREATE INDEX IF NOT EXISTS idx_pi_run ON t_production_items (runId);
-    CREATE INDEX IF NOT EXISTS idx_pi_comp ON t_production_items (componentId);
-    CREATE INDEX IF NOT EXISTS idx_bom_proj ON t_bom (projectId);
-    CREATE INDEX IF NOT EXISTS idx_bom_comp ON t_bom (componentId);
-    CREATE INDEX IF NOT EXISTS idx_sub_bom ON t_bom_substitutes (bomId);
-    CREATE INDEX IF NOT EXISTS idx_sub_comp ON t_bom_substitutes (componentId);
-    CREATE INDEX IF NOT EXISTS idx_comp_cat ON i_components (category_id);
-    CREATE INDEX IF NOT EXISTS idx_comp_pkg ON i_components (package_id);
-    CREATE INDEX IF NOT EXISTS idx_wh_comp ON t_warehouse (componentId);
-    CREATE INDEX IF NOT EXISTS idx_pt_project ON t_project_tags (projectId);
-    CREATE INDEX IF NOT EXISTS idx_pt_tag ON t_project_tags (tagId);
-    CREATE INDEX IF NOT EXISTS idx_tag_name ON t_tags (name);
-    CREATE INDEX IF NOT EXISTS idx_cp_cat ON t_category_packages (categoryId);
-    CREATE INDEX IF NOT EXISTS idx_cp_pkg ON t_category_packages (packageId);
-    CREATE INDEX IF NOT EXISTS idx_cf_cat ON t_category_fields (categoryId);
-    CREATE INDEX IF NOT EXISTS idx_cfv_comp ON t_component_field_values (componentId);
-    CREATE INDEX IF NOT EXISTS idx_cfv_field ON t_component_field_values (fieldId);
-    CREATE INDEX IF NOT EXISTS idx_cfv_num ON t_component_field_values (numValue);
-    CREATE INDEX IF NOT EXISTS idx_cl_comp ON t_component_links (componentId);
-    CREATE INDEX IF NOT EXISTS idx_vendor_name ON i_vendors (name);
-    CREATE INDEX IF NOT EXISTS idx_comp_grp_name ON i_component_groups (name);
-    CREATE INDEX IF NOT EXISTS idx_comp_vendor ON i_components (vendor_id);
-    CREATE INDEX IF NOT EXISTS idx_comp_group ON i_components (group_id);
-    CREATE INDEX IF NOT EXISTS idx_ctt_cat ON t_component_table_templates (categoryId);
-    CREATE INDEX IF NOT EXISTS idx_ctt_default ON t_component_table_templates (isDefault);
   `);
 
   // Ensure migration columns for i_components (vendor_id, group_id)
@@ -391,6 +362,37 @@ function initSchema() {
   } catch (err) {
     console.warn('[Database:SQLite] Migration notice on i_category_groups / i_categories:', err.message);
   }
+
+  // Create indexes after column migrations so newly added columns exist
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_pf_project ON t_project_files (projectId);
+    CREATE INDEX IF NOT EXISTS idx_pr_project ON t_production_runs (projectId);
+    CREATE INDEX IF NOT EXISTS idx_pi_run ON t_production_items (runId);
+    CREATE INDEX IF NOT EXISTS idx_pi_comp ON t_production_items (componentId);
+    CREATE INDEX IF NOT EXISTS idx_bom_proj ON t_bom (projectId);
+    CREATE INDEX IF NOT EXISTS idx_bom_comp ON t_bom (componentId);
+    CREATE INDEX IF NOT EXISTS idx_sub_bom ON t_bom_substitutes (bomId);
+    CREATE INDEX IF NOT EXISTS idx_sub_comp ON t_bom_substitutes (componentId);
+    CREATE INDEX IF NOT EXISTS idx_comp_cat ON i_components (category_id);
+    CREATE INDEX IF NOT EXISTS idx_comp_pkg ON i_components (package_id);
+    CREATE INDEX IF NOT EXISTS idx_wh_comp ON t_warehouse (componentId);
+    CREATE INDEX IF NOT EXISTS idx_pt_project ON t_project_tags (projectId);
+    CREATE INDEX IF NOT EXISTS idx_pt_tag ON t_project_tags (tagId);
+    CREATE INDEX IF NOT EXISTS idx_tag_name ON t_tags (name);
+    CREATE INDEX IF NOT EXISTS idx_cp_cat ON t_category_packages (categoryId);
+    CREATE INDEX IF NOT EXISTS idx_cp_pkg ON t_category_packages (packageId);
+    CREATE INDEX IF NOT EXISTS idx_cf_cat ON t_category_fields (categoryId);
+    CREATE INDEX IF NOT EXISTS idx_cfv_comp ON t_component_field_values (componentId);
+    CREATE INDEX IF NOT EXISTS idx_cfv_field ON t_component_field_values (fieldId);
+    CREATE INDEX IF NOT EXISTS idx_cfv_num ON t_component_field_values (numValue);
+    CREATE INDEX IF NOT EXISTS idx_cl_comp ON t_component_links (componentId);
+    CREATE INDEX IF NOT EXISTS idx_vendor_name ON i_vendors (name);
+    CREATE INDEX IF NOT EXISTS idx_comp_grp_name ON i_component_groups (name);
+    CREATE INDEX IF NOT EXISTS idx_comp_vendor ON i_components (vendor_id);
+    CREATE INDEX IF NOT EXISTS idx_comp_group ON i_components (group_id);
+    CREATE INDEX IF NOT EXISTS idx_ctt_cat ON t_component_table_templates (categoryId);
+    CREATE INDEX IF NOT EXISTS idx_ctt_default ON t_component_table_templates (isDefault);
+  `);
 
   // Seed default t_config if empty
   const configCount = db.prepare('SELECT COUNT(*) as count FROM t_config').get()?.count || 0;
