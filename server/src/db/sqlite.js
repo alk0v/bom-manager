@@ -506,11 +506,61 @@ function normalizeParams(params) {
 }
 
 /**
+ * Translate MySQL-specific syntax (e.g. GROUP_CONCAT(... SEPARATOR '...')) into SQLite syntax
+ */
+function normalizeSql(sql) {
+  if (!/\bGROUP_CONCAT\b/i.test(sql) || !/\bSEPARATOR\b/i.test(sql)) {
+    return sql;
+  }
+
+  let result = '';
+  let i = 0;
+  while (i < sql.length) {
+    const match = sql.slice(i).match(/^GROUP_CONCAT\s*\(/i);
+    if (match && (i === 0 || !/[a-zA-Z0-9_]/.test(sql[i - 1]))) {
+      result += match[0];
+      i += match[0].length;
+      let depth = 1;
+      let inSingleQuote = false;
+      while (i < sql.length && depth > 0) {
+        const ch = sql[i];
+        if (ch === "'") {
+          result += ch;
+          if (inSingleQuote && sql[i + 1] === "'") {
+            result += sql[i + 1];
+            i += 2;
+            continue;
+          }
+          inSingleQuote = !inSingleQuote;
+          i++;
+          continue;
+        }
+        if (!inSingleQuote) {
+          if (ch === '(') depth++;
+          else if (ch === ')') depth--;
+          else if (depth === 1 && /^SEPARATOR\b/i.test(sql.slice(i)) && (i === 0 || /\s/.test(sql[i - 1]))) {
+            result += ',';
+            i += 'SEPARATOR'.length;
+            continue;
+          }
+        }
+        result += ch;
+        i++;
+      }
+    } else {
+      result += sql[i];
+      i++;
+    }
+  }
+  return result;
+}
+
+/**
  * Execute query and return [rows, fields] in mysql2 compatible style
  */
 async function query(sql, params = []) {
   const normParams = normalizeParams(params);
-  const trimmed = sql.trim();
+  const trimmed = normalizeSql(sql).trim();
   const firstWord = trimmed.split(/\s+/)[0].toUpperCase();
 
   const isSelect = ['SELECT', 'PRAGMA', 'EXPLAIN', 'WITH'].includes(firstWord);
