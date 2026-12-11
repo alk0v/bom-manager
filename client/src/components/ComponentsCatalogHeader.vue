@@ -224,6 +224,20 @@
                   </v-list-item-title>
                 </v-list-item>
 
+                <v-list-item @click="emit('bulk-delete')">
+                  <template #prepend>
+                    <v-icon size="18" color="error" class="me-3">mdi-delete-outline</v-icon>
+                  </template>
+                  <v-list-item-title class="text-body-2 font-weight-medium text-error">
+                    {{ t('components.bulkDelete') }}
+                  </v-list-item-title>
+                  <template #append>
+                    <v-chip size="x-small" color="error" variant="tonal" class="font-weight-bold">
+                      {{ selectedCount }}
+                    </v-chip>
+                  </template>
+                </v-list-item>
+
                 <v-list-item @click="emit('clear-selection')">
                   <template #prepend>
                     <v-icon size="18" color="slate-500" class="me-3">mdi-close-circle-outline</v-icon>
@@ -794,6 +808,7 @@ const emit = defineEmits([
   'export',
   'print-labels',
   'bulk-edit',
+  'bulk-delete',
   'clear-selection',
   'create-component'
 ]);

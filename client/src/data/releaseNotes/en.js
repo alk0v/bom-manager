@@ -1,8 +1,22 @@
 export const releasesEn = [
   {
+    version: '0.4.4',
+    date: '2026-12-11',
+    isCurrent: true,
+    summary: 'Version 0.4.4 adds safe bulk component deletion in the Components catalog with project BOM usage alerts and one-click unselection of used components.',
+    features: [
+      {
+        icon: 'mdi-delete-sweep-outline',
+        color: 'error',
+        title: 'Bulk Component Deletion with Project Usage Alert',
+        description: 'Added a Bulk Delete action to the Components catalog selection menu. Before deleting, it checks all selected components for project BOM dependencies, displays a warning alert and a detailed list of used components with their affected projects, required quantities, and designators, and provides a one-click "Unselect Used" button to exclude used components from the selection.'
+      }
+    ]
+  },
+  {
     version: '0.4.3',
     date: '2026-12-06',
-    isCurrent: true,
+    isCurrent: false,
     summary: 'Version 0.4.3 adds a printable BOM assembly checklist, an inline PDF preview and viewer, an interactive Gerber ZIP viewer, and a 3D STL model & ZIP archive preview for project file attachments.',
     features: [
       {

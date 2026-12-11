@@ -44,6 +44,7 @@
         @export="exportComponents"
         @print-labels="openPrintLabels"
         @bulk-edit="openBulkEditDialog"
+        @bulk-delete="openBulkDeleteDialog"
         @clear-selection="clearSelection"
         @create-component="openCreateComponent"
       />
@@ -637,6 +638,14 @@
       @deleted="onComponentDeleted"
     />
 
+    <!-- BULK DELETE COMPONENTS DIALOG -->
+    <BulkDeleteComponentsDialog
+      v-model="showBulkDeleteDialog"
+      :components="selectedComponentsList"
+      @deleted="onBulkComponentsDeleted"
+      @unselect-used="onUnselectUsedComponents"
+    />
+
     <!-- IMPORT COMPONENTS FROM CSV DIALOG -->
     <ImportComponentsDialog
       v-model="showImportDialog"
@@ -691,6 +700,7 @@ import CreateComponentDialog from '../components/CreateComponentDialog.vue';
 import ComponentDetailsDialog from '../components/ComponentDetailsDialog.vue';
 import PurchaseConfirmDialog from '../components/PurchaseConfirmDialog.vue';
 import DeleteComponentDialog from '../components/DeleteComponentDialog.vue';
+import BulkDeleteComponentsDialog from '../components/BulkDeleteComponentsDialog.vue';
 import ImportComponentsDialog from '../components/ImportComponentsDialog.vue';
 import ImportComponentsPackageDialog from '../components/ImportComponentsPackageDialog.vue';
 import PrintLabelsDialog from '../components/PrintLabelsDialog.vue';
@@ -727,6 +737,7 @@ const isBulkEditMode = ref(false);
 const selectedComponentForEdit = ref(null);
 const selectedComponentIds = ref(new Set());
 const showDeleteDialog = ref(false);
+const showBulkDeleteDialog = ref(false);
 const showImportDialog = ref(false);
 const showImportPackageDialog = ref(false);
 const showPrintLabelsDialog = ref(false);
@@ -1203,6 +1214,36 @@ const onComponentDeleted = ({ id, component }) => {
   if (selectedComponent.value && (selectedComponent.value.ID === id || selectedComponent.value.id === id)) {
     showDetailsDialog.value = false;
   }
+  fetchComponents();
+};
+
+const openBulkDeleteDialog = () => {
+  if (selectedCount.value === 0) return;
+  showBulkDeleteDialog.value = true;
+};
+
+const onUnselectUsedComponents = (usedIds) => {
+  const next = new Set(selectedComponentIds.value);
+  for (const id of usedIds) {
+    next.delete(id);
+    next.delete(Number(id));
+  }
+  selectedComponentIds.value = next;
+
+  if (next.size === 0) {
+    notify(t('components.bulkDeleteUnselectedAll'), 'info');
+  } else {
+    notify(t('components.bulkDeleteUnselectedSome', { count: usedIds.length }), 'info');
+  }
+};
+
+const onBulkComponentsDeleted = ({ deletedIds = [], deletedCount = 0 }) => {
+  notify(t('components.bulkDeleteSuccess', { count: deletedCount }));
+  const deletedSet = new Set(deletedIds.map(Number));
+  if (selectedComponent.value && deletedSet.has(Number(selectedComponent.value.ID || selectedComponent.value.id))) {
+    showDetailsDialog.value = false;
+  }
+  clearSelection();
   fetchComponents();
 };
 

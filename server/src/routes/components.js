@@ -1238,6 +1238,167 @@ router.post('/bulk-update', async (req, res) => {
   }
 });
 
+function parseValidComponentIds(componentIds) {
+  if (!Array.isArray(componentIds)) return [];
+  const unique = new Set();
+  for (const raw of componentIds) {
+    const num = Number(raw);
+    if (Number.isInteger(num) && num > 0) {
+      unique.add(num);
+    }
+  }
+  return Array.from(unique);
+}
+
+// POST /api/components/bulk-usage - check project BOM usage for multiple components
+router.post('/bulk-usage', async (req, res) => {
+  const validIds = parseValidComponentIds(req.body?.componentIds);
+  if (validIds.length === 0) {
+    return res.status(400).json({ error: 'componentIds must be a non-empty array of valid IDs' });
+  }
+
+  try {
+    const placeholders = validIds.map(() => '?').join(', ');
+
+    const [compRows] = await pool.query(
+      `SELECT ID, component, shortDescription, marking, photoURL, qty
+       FROM i_components
+       WHERE ID IN (${placeholders})`,
+      validIds
+    );
+    const compMap = new Map(compRows.map(c => [Number(c.ID), c]));
+
+    const [usageRows] = await pool.query(`
+      SELECT
+        b.componentId,
+        p.id AS projectId,
+        p.projectName,
+        p.description,
+        p.photoUrl,
+        p.url,
+        SUM(b.quantity) AS requiredQuantity,
+        GROUP_CONCAT(NULLIF(TRIM(b.comment), '') SEPARATOR ', ') AS designators
+      FROM t_bom b
+      INNER JOIN i_projects p ON b.projectId = p.id
+      WHERE b.componentId IN (${placeholders})
+      GROUP BY b.componentId, p.id, p.projectName, p.description, p.photoUrl, p.url
+      ORDER BY p.projectName ASC
+    `, validIds);
+
+    const usedMap = new Map();
+    for (const row of usageRows) {
+      const cId = Number(row.componentId);
+      if (!usedMap.has(cId)) {
+        const comp = compMap.get(cId) || { ID: cId, component: `#${cId}` };
+        usedMap.set(cId, {
+          componentId: cId,
+          component: comp.component,
+          shortDescription: comp.shortDescription || '',
+          marking: comp.marking || '',
+          photoURL: comp.photoURL || '',
+          qty: comp.qty ?? 0,
+          projects: []
+        });
+      }
+      usedMap.get(cId).projects.push({
+        id: row.projectId,
+        projectName: row.projectName,
+        description: row.description,
+        photoUrl: row.photoUrl,
+        url: row.url,
+        requiredQuantity: Number(row.requiredQuantity) || 1,
+        designators: row.designators || ''
+      });
+    }
+
+    const usedComponents = Array.from(usedMap.values()).sort((a, b) =>
+      String(a.component || '').localeCompare(String(b.component || ''))
+    );
+    const usedComponentIds = usedComponents.map(u => u.componentId);
+    const usedSet = new Set(usedComponentIds);
+    const unusedComponentIds = validIds.filter(id => compMap.has(id) && !usedSet.has(id));
+
+    res.json({
+      totalRequested: validIds.length,
+      usedComponents,
+      usedComponentIds,
+      unusedComponentIds
+    });
+  } catch (error) {
+    console.error('Error checking bulk component usage:', error);
+    res.status(500).json({ error: 'Failed to check bulk component usage', details: error.message });
+  }
+});
+
+// POST /api/components/bulk-delete - delete multiple components with usage check and cascade
+router.post('/bulk-delete', async (req, res) => {
+  const validIds = parseValidComponentIds(req.body?.componentIds);
+  const force = req.body?.force === true;
+
+  if (validIds.length === 0) {
+    return res.status(400).json({ error: 'componentIds must be a non-empty array of valid IDs' });
+  }
+
+  try {
+    const placeholders = validIds.map(() => '?').join(', ');
+
+    const [compRows] = await pool.query(
+      `SELECT ID, component FROM i_components WHERE ID IN (${placeholders})`,
+      validIds
+    );
+    if (compRows.length === 0) {
+      return res.status(404).json({ error: 'No matching components found' });
+    }
+    const existingIds = compRows.map(r => Number(r.ID));
+    const existingPlaceholders = existingIds.map(() => '?').join(', ');
+
+    if (!force) {
+      const [usedRows] = await pool.query(
+        `SELECT DISTINCT componentId FROM t_bom WHERE componentId IN (${existingPlaceholders})`,
+        existingIds
+      );
+      if (usedRows.length > 0) {
+        return res.status(409).json({
+          warning: true,
+          message: `${usedRows.length} selected component(s) are used in project BOMs`,
+          usedComponentIds: usedRows.map(r => Number(r.componentId))
+        });
+      }
+    }
+
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+
+      await conn.query(`DELETE FROM t_bom WHERE componentId IN (${existingPlaceholders})`, existingIds);
+      await conn.query(`DELETE FROM t_bom_substitutes WHERE componentId IN (${existingPlaceholders})`, existingIds);
+      await conn.query(`DELETE FROM t_busket WHERE componentId IN (${existingPlaceholders})`, existingIds);
+      await conn.query(`DELETE FROM t_warehouse WHERE componentId IN (${existingPlaceholders})`, existingIds);
+      await conn.query(`DELETE FROM t_orders WHERE componentId IN (${existingPlaceholders})`, existingIds);
+      await conn.query(`DELETE FROM t_component_links WHERE componentId IN (${existingPlaceholders})`, existingIds);
+      await conn.query(`DELETE FROM t_production_items WHERE componentId IN (${existingPlaceholders})`, existingIds);
+      await conn.query(`DELETE FROM t_component_field_values WHERE componentId IN (${existingPlaceholders})`, existingIds);
+      await conn.query(`DELETE FROM i_components WHERE ID IN (${existingPlaceholders})`, existingIds);
+
+      await conn.commit();
+
+      res.json({
+        success: true,
+        deletedCount: existingIds.length,
+        deletedIds: existingIds
+      });
+    } catch (dbErr) {
+      await conn.rollback();
+      throw dbErr;
+    } finally {
+      conn.release();
+    }
+  } catch (error) {
+    console.error('Error in bulk-delete components:', error);
+    res.status(500).json({ error: 'Failed to bulk delete components', details: error.message });
+  }
+});
+
 // PUT /api/components/:id - update component
 router.put('/:id', async (req, res) => {
   const {

@@ -143,6 +143,8 @@ export const api = {
   deleteComponentLink: (id, linkId) => client.delete(`/components/${id}/links/${linkId}`).then(res => res.data),
   getComponentUsage: (id) => client.get(`/components/${id}/usage`).then(res => res.data),
   deleteComponent: (id, force = false) => client.delete(`/components/${id}`, { params: { force } }).then(res => res.data),
+  bulkCheckComponentsUsage: (componentIds) => client.post('/components/bulk-usage', { componentIds }).then(res => res.data),
+  bulkDeleteComponents: (componentIds, force = false) => client.post('/components/bulk-delete', { componentIds, force }).then(res => res.data),
   downloadComponentsTemplate: () => client.get('/components/template-csv', { responseType: 'blob' }).then(res => res.data),
   importComponentsCsv: (payload) => client.post('/components/import-csv', payload).then(res => res.data),
   // Component Export & Import

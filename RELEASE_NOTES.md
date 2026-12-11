@@ -1,5 +1,15 @@
 # Release Notes - BOM Manager
 
+## Version 0.4.4 (December 2026) - Safe Bulk Component Deletion
+
+### Summary
+Version 0.4.4 adds safe bulk component deletion in the Components catalog with project BOM usage alerts and one-click unselection of used components.
+
+### What's New
+- 🗑️ **Bulk Component Deletion with Project Usage Alert**: Added a **Bulk Delete** action to the Components catalog selection menu. Before deleting, it checks all selected components for project BOM dependencies, displays a warning alert and a detailed list of used components with their affected projects, required quantities, and designators, and provides a one-click **Unselect Used** button to exclude used components from the selection.
+
+---
+
 ## Version 0.4.3 (December 2026) - Printable BOM Assembly Checklist, PDF Viewer, Gerber ZIP & 3D STL Preview
 
 ### Summary
