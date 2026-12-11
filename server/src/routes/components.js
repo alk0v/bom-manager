@@ -273,7 +273,7 @@ router.get('/', async (req, res) => {
       LEFT JOIN i_vendors v ON c.vendor_id = v.id
       LEFT JOIN i_component_groups compg ON c.group_id = compg.id
       ${whereSql}
-      ORDER BY c.component ASC
+      ORDER BY c.component ASC, c.ID ASC
       LIMIT ? OFFSET ?
     `;
 

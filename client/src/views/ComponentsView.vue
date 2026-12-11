@@ -289,9 +289,18 @@
             </td>
           </tr>
 
-          <tr v-if="loading">
+          <tr v-if="loading && components.length === 0">
             <td :colspan="visibleColumns.length + 2" class="text-center py-8">
               <v-progress-circular indeterminate color="primary" />
+            </td>
+          </tr>
+
+          <tr v-else-if="loadingMore">
+            <td :colspan="visibleColumns.length + 2" class="text-center py-4">
+              <div class="d-inline-flex align-center gap-2 text-caption text-slate-600">
+                <v-progress-circular indeterminate size="18" width="2" color="primary" />
+                <span>{{ t('common.loadingMore') }}</span>
+              </div>
             </td>
           </tr>
         </tbody>
@@ -300,7 +309,7 @@
 
       <!-- Components Gallery View -->
       <div v-else class="pa-4 bg-slate-50 components-gallery">
-        <div v-if="loading" class="d-flex justify-center align-center py-12">
+        <div v-if="loading && components.length === 0" class="d-flex justify-center align-center py-12">
           <v-progress-circular indeterminate color="primary" />
         </div>
 
@@ -568,32 +577,37 @@
             </v-card>
           </v-col>
         </v-row>
+
+        <div v-if="loadingMore" class="d-flex justify-center align-center gap-2 py-4 text-caption text-slate-600">
+          <v-progress-circular indeterminate size="18" width="2" color="primary" />
+          <span>{{ t('common.loadingMore') }}</span>
+        </div>
       </div>
 
-      <!-- Pagination Footer -->
+      <!-- Dynamic Loading Footer -->
       <v-divider />
-      <div class="pa-3 d-flex align-center justify-space-between bg-surface">
+      <div ref="loadMoreSentinelRef" class="pa-3 d-flex align-center justify-space-between bg-surface">
         <span class="text-caption text-disabled">
           {{ t('common.showingOf', { count: components.length, total: totalComponents, item: t('nav.components').toLowerCase() }) }}
         </span>
         <div class="d-flex align-center gap-2">
+          <span v-if="loadingMore" class="d-inline-flex align-center gap-2 text-caption text-slate-600">
+            <v-progress-circular indeterminate size="16" width="2" color="primary" />
+            <span>{{ t('common.loadingMore') }}</span>
+          </span>
           <v-btn
+            v-else-if="hasMore"
             size="small"
             variant="outlined"
-            :disabled="offset === 0 || loading"
-            @click="prevPage"
+            color="primary"
+            :disabled="loading"
+            @click="loadMoreComponents"
           >
-            {{ t('common.prev') }}
+            {{ t('common.loadMore') }}
           </v-btn>
-          <span class="text-caption font-mono px-2">{{ t('common.page') }} {{ currentPage }}</span>
-          <v-btn
-            size="small"
-            variant="outlined"
-            :disabled="offset + limit >= totalComponents || loading"
-            @click="nextPage"
-          >
-            {{ t('common.next') }}
-          </v-btn>
+          <span v-else-if="components.length > 0 && !loading" class="text-caption text-disabled">
+            {{ t('common.allLoaded') }}
+          </span>
         </div>
       </div>
     </v-card>
@@ -683,7 +697,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted } from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import api, { resolveMediaUrl } from '../services/api';
@@ -744,6 +758,10 @@ const showPrintLabelsDialog = ref(false);
 const printLabelItems = ref([]);
 const componentToDelete = ref(null);
 const loading = ref(false);
+const loadingMore = ref(false);
+const loadMoreSentinelRef = ref(null);
+let loadMoreObserver = null;
+let fetchRequestId = 0;
 
 const selectedCount = computed(() => selectedComponentIds.value.size);
 
@@ -1013,7 +1031,7 @@ const notify = (text, color = 'success') => {
   }
 };
 
-const currentPage = computed(() => Math.floor(offset.value / limit.value) + 1);
+const hasMore = computed(() => components.value.length < totalComponents.value);
 
 const activeFilterCount = computed(() => {
   let count = 0;
@@ -1099,8 +1117,20 @@ const resetFilters = () => {
   fetchComponents();
 };
 
-const fetchComponents = async () => {
-  loading.value = true;
+const fetchComponents = async (options = null) => {
+  const append = options?.append === true;
+  if (append) {
+    if (loading.value || loadingMore.value || !hasMore.value) return;
+    loadingMore.value = true;
+  } else {
+    offset.value = 0;
+    loading.value = true;
+    loadingMore.value = false;
+  }
+
+  const requestId = ++fetchRequestId;
+  const requestOffset = append ? components.value.length : 0;
+
   try {
     const res = await api.getComponents({
       search: search.value,
@@ -1113,15 +1143,57 @@ const fetchComponents = async () => {
       maxPins: maxPins.value,
       customFilters: hasActiveSpecFilters.value ? JSON.stringify(customFilters.value) : undefined,
       limit: limit.value,
-      offset: offset.value
+      offset: requestOffset
     });
-    components.value = res.items;
+
+    if (requestId !== fetchRequestId) return;
+
+    const incoming = Array.isArray(res.items) ? res.items : [];
+    if (append) {
+      const existingIds = new Set(components.value.map(item => item.ID));
+      const uniqueIncoming = incoming.filter(item => !existingIds.has(item.ID));
+      components.value = [...components.value, ...uniqueIncoming];
+      offset.value = components.value.length;
+    } else {
+      components.value = incoming;
+      offset.value = incoming.length;
+    }
+
     totalComponents.value = res.total;
     componentsStore.setTotalComponents(res.total);
   } catch (err) {
+    if (requestId !== fetchRequestId) return;
     notify('Failed to load components: ' + err.message, 'error');
   } finally {
-    loading.value = false;
+    if (requestId === fetchRequestId) {
+      loading.value = false;
+      loadingMore.value = false;
+      await nextTick();
+      ensureSentinelObserved();
+    }
+  }
+};
+
+const loadMoreComponents = () => {
+  if (!hasMore.value || loading.value || loadingMore.value) return;
+  fetchComponents({ append: true });
+};
+
+const ensureSentinelObserved = () => {
+  if (typeof IntersectionObserver === 'undefined') return;
+  if (!loadMoreObserver) {
+    loadMoreObserver = new IntersectionObserver(
+      (entries) => {
+        if (entries.some(entry => entry.isIntersecting)) {
+          loadMoreComponents();
+        }
+      },
+      { root: null, rootMargin: '240px 0px', threshold: 0 }
+    );
+  }
+  loadMoreObserver.disconnect();
+  if (loadMoreSentinelRef.value && hasMore.value) {
+    loadMoreObserver.observe(loadMoreSentinelRef.value);
   }
 };
 
@@ -1152,20 +1224,6 @@ const onMinQtyChange = async (c, newVal) => {
   } catch (err) {
     c.minQty = oldVal;
     notify('Failed to update min qty: ' + err.message, 'error');
-  }
-};
-
-const prevPage = () => {
-  if (offset.value >= limit.value) {
-    offset.value -= limit.value;
-    fetchComponents();
-  }
-};
-
-const nextPage = () => {
-  if (offset.value + limit.value < totalComponents.value) {
-    offset.value += limit.value;
-    fetchComponents();
   }
 };
 
@@ -1572,6 +1630,13 @@ const onComponentsPackageImported = async (result) => {
 onMounted(async () => {
   await loadMeta();
   fetchComponents();
+});
+
+onBeforeUnmount(() => {
+  if (loadMoreObserver) {
+    loadMoreObserver.disconnect();
+    loadMoreObserver = null;
+  }
 });
 </script>
 
